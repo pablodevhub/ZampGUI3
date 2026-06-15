@@ -1,0 +1,123 @@
+﻿  _                                 _       _                  
+ (_)                               (_)     (_)                 
+  _ _ __ ___  _ __ ___   __ _  __ _ _ _ __  _   _____   ____ _ 
+ | | '_ ` _ \| '_ ` _ \ / _` |/ _` | | '_ \| | / __\ \ / / _` |
+ | | | | | | | | | | | | (_| | (_| | | | | | | \__ \\ V / (_| |
+ |_|_| |_| |_|_| |_| |_|\__,_|\__, |_|_| |_|_| |___/ \_/ \__, |
+                               __/ |                      __/ |
+                              |___/                      |___/ 
+
+Risorse dispoibili per svg
+- https://jsonformatter.org/xml-formatter
+- https://fontawesome.com/search?ic=free&o=r
+- https://www.svgrepo.com/
+opiare solo attributo path e copiare dentro xaml
+
+
+
+Per aggiungere un'icona alle voci di menu, usa la proprietà Icon del MenuItem. Ecco alcuni esempi:
+
+Usando caratteri Unicode/Emoji:
+
+<MenuItem Header="Start/Stop Apache" Tag="StartStopApache">
+    <MenuItem.Icon>
+        <TextBlock Text="▶" Foreground="#E0E0E0" FontSize="14"/>
+    </MenuItem.Icon>
+</MenuItem>
+
+Usando un'immagine:
+
+<MenuItem Header="Options" Tag="Options">
+    <MenuItem.Icon>
+        <Image Source="icons/settings.png" Width="16" Height="16"/>
+    </MenuItem.Icon>
+</MenuItem>
+
+
+Usando caratteri speciali o simboli Segoe MDL2 Assets:
+
+<MenuItem Header="Exit" Tag="Exit">
+    <MenuItem.Icon>
+        <TextBlock Text="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Foreground="#E0E0E0" FontSize="16"/>
+    </MenuItem.Icon>
+</MenuItem>
+
+
+Per usare icone SVG di Font Awesome in WPF, hai diverse opzioni:
+
+Opzione 1: Convertire SVG in XAML Path (Consigliato)
+
+Prendi il codice SVG da Font Awesome
+Estrai il path d="" dall'SVG
+Usalo in un Path XAML:
+
+
+<MenuItem Header="Start/Stop Apache" Tag="StartStopApache">
+    <MenuItem.Icon>
+        <Viewbox Width="16" Height="16">
+            <Path Data="...." Fill="#E0E0E0" Stretch="Uniform"/>
+        </Viewbox>
+    </MenuItem.Icon>
+</MenuItem>
+
+
+Opzione 2: Definire le icone come risorse riutilizzabili
+
+In MainWindow.xaml nelle <Window.Resources>:
+
+<Window.Resources>
+    <!-- Icona Play -->
+    <Viewbox x:Key="IconPlay" Width="16" Height="16">
+        <Path Data="M8 5v14l11-7z" Fill="#E0E0E0" Stretch="Uniform"/>
+    </Viewbox>
+    
+    <!-- Icona Stop -->
+    <Viewbox x:Key="IconStop" Width="16" Height="16">
+        <Path Data="M6 6h12v12H6z" Fill="#E0E0E0" Stretch="Uniform"/>
+    </Viewbox>
+    
+    <!-- Icona Folder -->
+    <Viewbox x:Key="IconFolder" Width="16" Height="16">
+        <Path Data="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" 
+              Fill="#E0E0E0" Stretch="Uniform"/>
+    </Viewbox>
+    
+    <!-- Icona Edit -->
+    <Viewbox x:Key="IconEdit" Width="16" Height="16">
+        <Path Data="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z" 
+              Fill="#E0E0E0" Stretch="Uniform"/>
+    </Viewbox>
+    
+    <!-- Altri stili esistenti... -->
+</Window.Resources>
+
+Poi usale così:
+
+<MenuItem Header="Start/Stop Apache" Tag="StartStopApache">
+    <MenuItem.Icon>
+        <ContentControl Content="{StaticResource IconPlay}"/>
+    </MenuItem.Icon>
+</MenuItem>
+
+<MenuItem Header="Edit httpd.conf" Tag="EditHttpdConf">
+    <MenuItem.Icon>
+        <ContentControl Content="{StaticResource IconEdit}"/>
+    </MenuItem.Icon>
+</MenuItem>
+
+
+---------------------------------------------------
+      _          __               
+     | |        / _|              
+   __| | __ _  | |_ __ _ _ __ ___ 
+  / _` |/ _` | |  _/ _` | '__/ _ \
+ | (_| | (_| | | || (_| | | |  __/
+  \__,_|\__,_| |_| \__,_|_|  \___|
+                                  
+                                  
+il separatore utilizzato per separare le voci di menù non occupa tutto lo spazio disponibile - sembra iniziare dopo circa 20px
+
+gestione check update
+
+apertura programma console per gestione wordpress
+--------------------------------------------------

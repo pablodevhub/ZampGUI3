@@ -1,0 +1,104 @@
+﻿<Window x:Class="ZampGUI3.MessageDialogWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Message" 
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        Background="#1E1E1E">
+
+    <Window.Resources>
+        <Style x:Key="HyperlinkButtonStyle" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <TextBlock>
+                            <Hyperlink Command="{TemplateBinding Command}"
+                                       Foreground="#4A9EFF"
+                                       TextDecorations="Underline">
+                                <Run Text="{TemplateBinding Content}"/>
+                            </Hyperlink>
+                        </TextBlock>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+
+        <Style x:Key="DarkButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#2D2D30"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="BorderBrush" Value="#3F3F46"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="20,8"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="3">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#3E3E42"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#007ACC"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="DarkScrollBarStyle" TargetType="ScrollBar">
+            <Setter Property="Background" Value="#1E1E1E"/>
+            <Setter Property="Foreground" Value="#686868"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ScrollViewer for Message -->
+        <ScrollViewer Grid.Row="0" 
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Margin="0,0,0,15">
+            <TextBlock x:Name="MessageTextBlock"
+                       TextWrapping="Wrap"
+                       FontSize="14"
+                       Foreground="White"
+                       LineHeight="20"/>
+        </ScrollViewer>
+
+        <!-- Link Button (conditionally visible) -->
+        <Button Grid.Row="1" 
+                x:Name="LinkButton"
+                HorizontalAlignment="Left"
+                Margin="0,0,0,20"
+                Style="{StaticResource HyperlinkButtonStyle}"
+                Click="LinkButton_Click"
+                Visibility="Collapsed"/>
+
+        <!-- Close Button -->
+        <Button Grid.Row="2" 
+                x:Name="CloseButton"
+                Content="Close"
+                HorizontalAlignment="Center"
+                Click="CloseButton_Click"
+                Style="{StaticResource DarkButtonStyle}"
+                IsDefault="True"
+                IsCancel="True"/>
+    </Grid>
+</Window>

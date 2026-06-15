@@ -1,0 +1,1106 @@
+﻿using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Runtime.ConstrainedExecution;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace ZampGUI3
+{
+    public partial class MainWindow : Window
+    {
+        private DispatcherTimer processCheckTimer;
+        private ConfigManager configManager;
+        private bool isApacheRunning = false;
+        private bool isMariaDBRunning = false;
+        private static readonly HttpClient httpClient = new HttpClient();
+        private bool isApacheOperationInProgress = false;
+        private bool isMariaDBOperationInProgress = false;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            // Apply dark title bar
+            var helper = new WindowInteropHelper(this);
+            App.UseImmersiveDarkMode(helper.Handle, true);
+
+            InitializeApplication();
+        }
+
+        private void InitializeApplication()
+        {
+            // Initialize config manager
+            configManager = new ConfigManager();
+            configManager.LoadConfig();
+
+            // Initialize PathManager
+            PathManager.Initialize(configManager);
+
+            // Set environment variables for processes
+            try
+            {
+                PathManager.SetEnvironmentVariablesForProcesses();
+                AddLog("Environment variables configured successfully");
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Warning: Failed to set environment variables: {ex.Message}");
+            }
+
+            // Load and display configuration values
+            LoadConfigurationValues();
+
+            //load webite from virtualhost
+            LoadVirtualHosts();
+
+
+            // visibility menu item
+            string ZAMPGUIPATH = PathManager.GetPathBase();
+            string adminerPath = Path.Combine(ZAMPGUIPATH, "Apps", "web", "adminer");
+            if (Directory.Exists(adminerPath))
+            {
+                MenuItemAdminer.Visibility = Visibility.Visible;
+            }
+
+
+            string checkUpdate = configManager.GetValue("ImpostazioniGenerali", "checkLastVersionApp", "true");
+            if(checkUpdate.ToLower() == "true")
+            {
+                CheckForUpdates();
+            }
+
+
+            // Initialize process check timer
+            int checkInterval = configManager.GetInt("ImpostazioniGenerali", "secCheckProcess", 10);
+            processCheckTimer = new DispatcherTimer();
+            processCheckTimer.Interval = TimeSpan.FromSeconds(checkInterval);
+            processCheckTimer.Tick += ProcessCheckTimer_Tick;
+            processCheckTimer.Start();
+
+            // Log application start
+            AddLog("ZampGUI3 application started");
+            AddLog($"Configuration loaded from: {configManager.ConfigFilePath}");
+
+            // Initial process check
+            CheckProcessStatus();
+        }
+
+        private void LoadConfigurationValues()
+        {
+            LabelPathBase.Content = configManager.GetValue("ImpostazioniGenerali", "pathBase", "Not configured");
+            
+            string currentvers = configManager.GetValue("FolderName", "currentvers", "N/A");
+            LabelPhpVersion.Content = configManager.GetValue("SoftwareVersion", $"php{currentvers}", "N/A");
+            
+            LabelApacheVersion.Content = configManager.GetValue("SoftwareVersion", "apache_vers", "N/A");
+            LabelMariaDBVersion.Content = configManager.GetValue("SoftwareVersion", "mariadb_vers", "N/A");
+            LabelUUID.Content = configManager.GetValue("ImpostazioniGenerali", "uuid", "N/A");
+            LabelVers.Content = configManager.GetValue("ImpostazioniGenerali", "currentVersion", "N/A");
+
+            //LabelDartSass.Content = configManager.GetValue("SoftwareVersion", "sass_vers", "N/A");
+            LabelWPCLI.Content = configManager.GetValue("SoftwareVersion", "wp_cli_vers", "N/A");
+            //LabelGit.Content = configManager.GetValue("SoftwareVersion", "git_vers", "N/A");
+            LabelComposer.Content = configManager.GetValue("SoftwareVersion", "composer_vers", "N/A");
+            //LabelNode.Content = configManager.GetValue("SoftwareVersion", "node_vers", "N/A");
+
+            StatusBarText.Text = $"ZampGUI3 v{configManager.GetValue("ImpostazioniGenerali", "currentVersion", "2.0.1")}";
+        }
+
+        // Menu Click Handler
+        private void MenuItemClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuItem menuItem)
+            {
+                string tag = menuItem.Tag?.ToString();
+                AddLog($"Menu item clicked: {tag}");
+
+                string porta = configManager.GetValue("Porte", "httpPort", "80");
+
+                switch (tag)
+                {
+                    case "StartStopApache":
+                        BtnToggleApache_Click(sender, e);
+                        break;
+                    case "StartStopMariaDB":
+                        BtnToggleMariaDB_Click(sender, e);
+                        break;
+                    case "CheckUpdate":
+                        CheckForUpdates();
+                        break;
+                    case "About":
+                        OpenHomepage();
+                        break;
+                    case "Exit":
+                        Application.Current.Shutdown();
+                        break;
+                    case "EditHttpdConf":
+                        OpenFileInEditor(PathManager.ApacheHttpdConf, "httpd.conf");
+                        break;
+                    case "EditHttpdVhost":
+                        OpenFileInEditor(PathManager.ApacheHttpdVhost, "httpd-vhosts.conf");
+                        break;
+                    case "EditPhpIni":
+                        OpenFileInEditor(PathManager.PhpIni, "php.ini");
+                        break;
+                    case "EditMariadbIni":
+                        OpenFileInEditor(PathManager.MariaDbIni, "my.ini");
+                        break;
+                    case "EditHostsWindows":
+                        OpenWindowsHostsFile();
+                        break;
+                    case "LinkInfoPhp":
+                        OpenUrlInBrowser("http://localhost" + (porta == "80" ? "": ":" + porta) + "/info.php", "info.php");
+                        break;
+                    case "LinkPhpMyAdmin":
+                        OpenUrlInBrowser("http://localhost" + (porta == "80" ? "": ":" + porta) + "/pma/", "pma");
+                        break;
+                    case "LinkAdminer":
+                        OpenUrlInBrowser("http://localhost" + (porta == "80" ? "" : ":" + porta) + "/adminer/", "adminer");
+                        break;
+                    case "ReloadWebSite":
+                        LoadVirtualHosts();
+                        AddLog("Virtual Hosts reloaded successfully!");
+                        //MessageBox.Show("Virtual Hosts reloaded successfully!", "Reload",MessageBoxButton.OK, MessageBoxImage.Information);
+                        break;
+                    case "OpenConsole":
+                        AddLog("Opening console...");
+                        OpenConsole();
+                        // TODO: Implement console opening
+                        break;
+                    case "FolderApacheRoot":
+                        OpenFolder(PathManager.ApacheFolder, "Apache Root");
+                        break;
+                    case "FolderApacheHtdocs":
+                        OpenFolder(PathManager.ApacheHtdocs, "Apache Htdocs");
+                        break;
+                    case "FolderPhpRoot":
+                        OpenFolder(PathManager.PhpFolder, "PHP Root");
+                        break;
+                    case "FolderMariaDBRoot":
+                        OpenFolder(PathManager.MariaDbFolder, "MariaDB Root");
+                        break;
+                    case "Options":
+                        AddLog("Opening options window...");
+                        OptionsWindow optionsWindow = new OptionsWindow(configManager);
+                        optionsWindow.Owner = this;
+                        if (optionsWindow.ShowDialog() == true)
+                        {
+                            LoadConfigurationValues();
+                            AddLog("Settings saved successfully");
+                        }
+                        break;
+                    case "WpNewWebsite":
+                        //Come configurare i tool:
+                        //Per cambiare tra.exe e .bat, modifica semplicemente la configurazione in WordpressToolsConfig:
+                                                
+                        // Esempio: cambiare da .exe a .bat
+                        //public static readonly (string FileName, bool UseExe) NewWebsite = ("wp_new.bat", false);
+
+                        // Esempio: cambiare da .bat a .exe
+                        //public static readonly (string FileName, bool UseExe) SaveWebsite = ("wp_save.exe", true);
+
+                        //Variabili d'ambiente passate:
+
+                        //PATH - Include Apache, MariaDB e PHP
+                        //ZAMPGUI_PATH - Path base
+                        //PHPIniDir - Cartella PHP
+                        //CURRENT_VERS - Versione corrente
+                        //APACHE_PATH - Cartella Apache
+                        //MARIADB_PATH - Cartella MariaDB
+                        //PHP_PATH - Cartella PHP
+                        //HTDOCS_PATH - Cartella htdocs
+                        //HTTP_PORT - Porta HTTP
+                        //MARIADB_PORT - Porta MariaDB
+                        //MARIADB_USER - Username MariaDB
+                        //MARIADB_PASSWORD - Password MariaDB
+                        
+                        //I tool devono essere posizionati nella cartella {pathBase}/tools/.
+                        
+
+                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.NewWebsite.FileName,
+                                             PathManager.WordpressToolsConfig.NewWebsite.UseExe,
+                                             "wpnewinstance");
+                        break;
+                    case "WpSaveWebsite":
+                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.SaveWebsite.FileName,
+                                             PathManager.WordpressToolsConfig.SaveWebsite.UseExe,
+                                             "wpsaveinstance");
+                        break;
+                    case "WpRestoreWebsite":
+                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.RestoreWebsite.FileName,
+                                             PathManager.WordpressToolsConfig.RestoreWebsite.UseExe,
+                                             "wprestoreinstance");
+                        break;
+                    case "WpDeleteWebsite":
+                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.DeleteWebsite.FileName,
+                                             PathManager.WordpressToolsConfig.DeleteWebsite.UseExe,
+                                             "wpdeleteinstance");
+                        break;
+                }
+            }
+        }
+
+
+        private void OpenHomepage()
+        {
+            string homepage = configManager.GetValue("ImpostazioniGenerali", "urlHomepage", "");
+
+            if (string.IsNullOrWhiteSpace(homepage))
+            {
+                AddLog("Error: Homepage URL not configured");
+                MessageBox.Show("Homepage URL is not configured in the settings.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = homepage,
+                    UseShellExecute = true
+                });
+                AddLog($"Opening homepage: {homepage}");
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error opening homepage: {ex.Message}");
+                MessageBox.Show($"Failed to open homepage: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void CheckForUpdates_MetodoPOST()
+        {
+            string updateUrl = configManager.GetValue("ImpostazioniGenerali", "urlUpdate", "");
+            string ver_web = null, url_latest_vers = null, reqinfo, ver;
+
+            if (string.IsNullOrWhiteSpace(updateUrl))
+            {
+                AddLog("Error: Update URL not configured");
+                MessageBox.Show("Update URL is not configured in the settings.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            AddLog("Checking for updates...");
+            StatusBarText.Text = "Checking for updates...";
+
+            try
+            {
+                reqinfo = configManager.GetValue("ImpostazioniGenerali", "uuid", "");
+                ver = configManager.GetValue("ImpostazioniGenerali", "currentVersion", "");
+
+                // Prepare POST data
+                var values = new Dictionary<string, string>{["reqinfo"] = reqinfo,["ver"] = ver};
+                using var content = new FormUrlEncodedContent(values);
+                HttpResponseMessage response = await httpClient.PostAsync(updateUrl, content);
+                response.EnsureSuccessStatusCode();
+                string responseBody = await response.Content.ReadAsStringAsync();
+
+
+                // Parse JSON response
+                using (JsonDocument document = JsonDocument.Parse(responseBody))
+                {
+                    JsonElement root = document.RootElement;
+
+                    // Example: Read properties from JSON
+                    //if (root.TryGetProperty("success", out JsonElement successElement))
+                    //{
+                    //    bool success = successElement.GetBoolean();
+                    //    AddLog($"Update check result: {(success ? "Success" : "Failed")}");
+                    //}
+
+                    //if (root.TryGetProperty("message", out JsonElement messageElement))
+                    //{
+                    //    string message = messageElement.GetString();
+                    //    AddLog($"Server message: {message}");
+                    //    MessageBox.Show(message, "Update Check", MessageBoxButton.OK, MessageBoxImage.Information);
+                    //}
+
+                    if (root.TryGetProperty("url_latest_vers", out JsonElement node1))
+                    {
+                        url_latest_vers = node1.GetString();    
+                    }
+                    if (root.TryGetProperty("ver", out JsonElement node2))
+                    {
+                        ver_web = node2.GetString();
+                    }
+                }
+
+                string msg = (ver_web == ver && ver_web != null) ? "No update available" : $"New Version {ver_web}";
+                AddLog(msg);
+                StatusBarText.Text = msg;
+
+                if (ver_web == ver && ver_web != null)
+                {
+                    MessageDialogWindow.Show(this,msg,400,200);
+                }
+                else
+                {
+                    MessageDialogWindow.Show(this, msg, 400, 200, "Click here to download", url_latest_vers);
+                }
+                    
+            }
+            catch (HttpRequestException ex)
+            {
+                AddLog($"Network error during update check: {ex.Message}");
+                MessageBox.Show($"Failed to check for updates. Network error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+            catch (JsonException ex)
+            {
+                AddLog($"Error parsing update response: {ex.Message}");
+                MessageBox.Show($"Failed to parse update response: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Unexpected error during update check: {ex.Message}");
+                MessageBox.Show($"An unexpected error occurred: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+        }
+
+        private async void CheckForUpdates()
+        {
+            string updateUrl = configManager.GetValue("ImpostazioniGenerali", "urlUpdate", "");
+            string ver_web = null, url_latest_vers = null;
+
+            if (string.IsNullOrWhiteSpace(updateUrl))
+            {
+                AddLog("❌ Error: Update URL not configured");
+                //MessageBox.Show("Update URL is not configured in the settings.", "Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            AddLog("Checking for updates...");
+            StatusBarText.Text = "Checking for updates...";
+
+            try
+            {
+                string ver = configManager.GetValue("ImpostazioniGenerali", "currentVersion", "");
+
+                // GET del file JSON
+                HttpResponseMessage response = await httpClient.GetAsync(updateUrl);
+                response.EnsureSuccessStatusCode();
+
+                string responseBody = await response.Content.ReadAsStringAsync();
+
+                // Parse JSON response
+                using (JsonDocument document = JsonDocument.Parse(responseBody))
+                {
+                    JsonElement root = document.RootElement;
+
+                    if (root.TryGetProperty("url_latest_vers", out JsonElement node1))
+                        url_latest_vers = node1.GetString();
+
+                    if (root.TryGetProperty("ver", out JsonElement node2))
+                        ver_web = node2.GetString();
+                }
+
+                string msg = (ver_web != null && ver_web == ver)
+                    ? "No update available"
+                    : $"New Version {ver_web}";
+
+                AddLog(msg);
+                StatusBarText.Text = msg;
+
+                if (ver_web != null && ver_web == ver)
+                    MessageDialogWindow.Show(this, msg, 400, 200);
+                else
+                    MessageDialogWindow.Show(this, msg, 400, 200, "Click here to download", url_latest_vers);
+            }
+            catch (HttpRequestException ex)
+            {
+                AddLog($"❌ Network error during update check: {ex.Message}");
+                //MessageBox.Show($"Failed to check for updates. Network error: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+            catch (JsonException ex)
+            {
+                AddLog($"❌ Error parsing update response: {ex.Message}");
+                //MessageBox.Show($"Failed to parse update response: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+            catch (Exception ex)
+            {
+                AddLog($"❌ Unexpected error during update check: {ex.Message}");
+                //MessageBox.Show($"An unexpected error occurred: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+                StatusBarText.Text = "Update check failed";
+            }
+        }
+
+        private void OpenFolder(string folderPath, string folderName)
+        {
+            try
+            {
+                PathManager.OpenFolderInExplorer(folderPath);
+                AddLog($"Opened folder: {folderName} ({folderPath})");
+            }
+            catch (ArgumentException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "Configuration Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (DirectoryNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "Folder Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error opening folder {folderName}: {ex.Message}");
+                MessageBox.Show($"Failed to open folder: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OpenFileInEditor(string filePath, string fileName)
+        {
+            try
+            {
+                string editor = configManager.GetValue("ImpostazioniGenerali", "editor", "");
+                PathManager.OpenFileWithEditor(filePath, editor);
+                AddLog($"Opening file: {fileName} ({filePath})");
+            }
+            catch (ArgumentException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "Configuration Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (FileNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error opening file {fileName}: {ex.Message}");
+                MessageBox.Show($"Failed to open file: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OpenWindowsHostsFile()
+        {
+            try
+            {
+                string hostsFile = PathManager.WindowsHostsFile;
+                PathManager.OpenFileAsAdmin(hostsFile, "notepad.exe");
+                AddLog($"Opening Windows hosts file with administrator privileges: {hostsFile}");
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // User cancelled UAC prompt
+                AddLog("Administrator privileges required - operation cancelled by user");
+                MessageBox.Show("Administrator privileges are required to edit the hosts file.", "Permission Required", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            catch (FileNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error opening hosts file: {ex.Message}");
+                MessageBox.Show($"Failed to open hosts file: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void OpenConsole()
+        {
+            try
+            {
+                PathManager.OpenConsoleWithCustomPath();
+                AddLog("Console opened with custom PATH environment");
+                AddLog($"Added to PATH: Apache bin, MariaDB bin, PHP folder");
+            }
+            catch (Exception ex)
+            {
+
+                AddLog($"Error opening console: {ex.Message}");
+                MessageBox.Show($"Failed to open console: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            processCheckTimer?.Stop();
+            AddLog("ZampGUI3 application closed");
+            base.OnClosed(e);
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            var helper = new WindowInteropHelper(this);
+            App.UseImmersiveDarkMode(helper.Handle, true);
+        }
+
+
+        private void ProcessCheckTimer_Tick(object sender, EventArgs e)
+        {
+            CheckProcessStatus();
+        }
+
+        private void CheckProcessStatus()
+        {
+            // Check Apache status
+            bool wasApacheRunning = isApacheRunning;
+            isApacheRunning = ProcessHelper.IsProcessRunning("httpd");
+            UpdateStatusIndicator(ApacheStatusIndicator, isApacheRunning);
+            UpdateButtonText(BtnToggleApache, isApacheRunning, "Apache");
+
+            // Log if status changed
+            if (wasApacheRunning != isApacheRunning)
+            {
+                AddLog($"Apache status changed: {(isApacheRunning ? "Running" : "Stopped")}");
+            }
+
+            // Check MariaDB status
+            bool wasMariaDBRunning = isMariaDBRunning;
+            isMariaDBRunning = ProcessHelper.IsProcessRunning("mariadbd");
+            UpdateStatusIndicator(MariaDBStatusIndicator, isMariaDBRunning);
+            UpdateButtonText(BtnToggleMariaDB, isMariaDBRunning, "MariaDB");
+
+            // Log if status changed
+            if (wasMariaDBRunning != isMariaDBRunning)
+            {
+                AddLog($"MariaDB status changed: {(isMariaDBRunning ? "Running" : "Stopped")}");
+            }
+        }
+
+        private void UpdateStatusIndicator(System.Windows.Shapes.Ellipse indicator, bool isRunning)
+        {
+            indicator.Fill = new SolidColorBrush(isRunning ? Color.FromRgb(40, 167, 69) : Color.FromRgb(220, 53, 69));
+        }
+
+        private void UpdateButtonText(Button button, bool isRunning, string serviceName)
+        {
+            button.Content = isRunning ? $"Stop {serviceName}" : $"Start {serviceName}";
+        }
+
+        private void AddLog(string message)
+        {
+            string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+            LogTextBox.AppendText($"[{timestamp}] {message}\n");
+            LogTextBox.ScrollToEnd();
+        }
+        private void AddLog(string[] arrmsg)
+        {
+            foreach (var line in arrmsg)
+            {
+                AddLog(line);
+            }
+        }
+
+
+        // Toggle Button Click Handlers
+        private async void BtnToggleApache_Click(object sender, RoutedEventArgs e)
+        {
+            // Prevent multiple clicks
+            if (isApacheOperationInProgress)
+            {
+                AddLog("Apache operation already in progress, ignoring click");
+                return;
+            }
+
+            isApacheOperationInProgress = true;
+            BtnToggleApache.IsEnabled = false;
+
+            try
+            {
+                if (isApacheRunning)
+                {
+                    await StopApacheAsync();
+                }
+                else
+                {
+                    int httpPort = Convert.ToInt32(configManager.GetValue("Porte", "httpPort", "80"));
+
+                    // Controlla se la porta 80 è disponibile prima di avviare Apache
+                    AddLog($"Checking if port {httpPort} is available...");
+
+                    if (!IsPortAvailable(httpPort))
+                    {
+                        string[] arrmsg = {
+                            $"❌ Port {httpPort} is already in use! Cannot start Apache",
+                            $"Please check if another web server is running on port {httpPort}."
+                        };
+                        MessageDialogWindow.Show(this,arrmsg,500,300);
+
+                        AddLog(arrmsg);
+                        return;
+                    }
+
+                    await StartApacheAsync();
+                }
+            }
+            finally
+            {
+                isApacheOperationInProgress = false;
+                BtnToggleApache.IsEnabled = true;
+            }
+        }
+
+        private async void BtnToggleMariaDB_Click(object sender, RoutedEventArgs e)
+        {
+            // Prevent multiple clicks
+            if (isMariaDBOperationInProgress)
+            {
+                AddLog("MariaDB operation already in progress, ignoring click");
+                return;
+            }
+
+            isMariaDBOperationInProgress = true;
+            BtnToggleMariaDB.IsEnabled = false;
+
+            try
+            {
+                if (isMariaDBRunning)
+                {
+                    await StopMariaDBAsync();
+                }
+                else
+                {
+                    int mariadbPort = Convert.ToInt32(configManager.GetValue("Porte", "mariadbPort", "3306"));
+
+                    // Controlla se la porta 80 è disponibile prima di avviare Apache
+                    AddLog($"Checking if port {mariadbPort} is available...");
+
+                    if (!IsPortAvailable(mariadbPort))
+                    {
+                        string[] arrmsg = {
+                            $"❌ Port {mariadbPort} is already in use! Cannot start MariaDB.",
+                            $"Please check if another database is running on port {mariadbPort}."
+                        };
+                        MessageDialogWindow.Show(this, arrmsg, 500, 300);
+                        AddLog(arrmsg);
+                        return;
+                    }
+
+                    //AddLog($"✅ Port {mariadbPort} is available");
+
+                    await StartMariaDBAsync();
+                }
+            }
+            finally
+            {
+                isMariaDBOperationInProgress = false;
+                BtnToggleMariaDB.IsEnabled = true;
+            }
+        }
+
+        private async Task StartApacheAsync()
+        {
+            AddLog("Starting Apache server...");
+            StatusBarText.Text = "Starting Apache...";
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    PathManager.StartApache();
+                });
+
+                // Wait a moment for the process to start
+                await Task.Delay(3000);
+
+                AddLog("Apache start command executed");
+                CheckProcessStatus();
+
+                if (isApacheRunning)
+                {
+                    AddLog("Apache started successfully");
+                }
+                else
+                {
+                    AddLog("Warning: Apache process not detected after start command. Check Apache error logs.");
+                }
+            }
+            catch (FileNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error starting Apache: {ex.Message}");
+                MessageBox.Show($"Failed to start Apache: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                StatusBarText.Text = "Ready";
+            }
+        }
+
+        private async Task StopApacheAsync()
+        {
+            AddLog("Stopping Apache server...");
+            StatusBarText.Text = "Stopping Apache...";
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    PathManager.StopApache();
+                });
+
+                // Wait a moment for the process to stop
+                await Task.Delay(2000);
+
+                AddLog("Apache stop command executed");
+                CheckProcessStatus();
+
+                if (!isApacheRunning)
+                {
+                    AddLog("Apache stopped successfully");
+                }
+                else
+                {
+                    AddLog("Warning: Apache process still detected after stop command");
+                }
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error stopping Apache: {ex.Message}");
+                MessageBox.Show($"Failed to stop Apache: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                StatusBarText.Text = "Ready";
+            }
+        }
+
+        private async Task StartMariaDBAsync()
+        {
+            AddLog("Starting MariaDB server...");
+            StatusBarText.Text = "Starting MariaDB...";
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    PathManager.StartMariaDB();
+                });
+
+                // Wait a moment for the process to start
+                await Task.Delay(3000);
+
+                AddLog("MariaDB start command executed");
+                CheckProcessStatus();
+
+                if (isMariaDBRunning)
+                {
+                    AddLog("MariaDB started successfully");
+                }
+                else
+                {
+                    AddLog("Warning: MariaDB process not detected after start command. Check MariaDB error logs.");
+                }
+            }
+            catch (FileNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error starting MariaDB: {ex.Message}");
+                MessageBox.Show($"Failed to start MariaDB: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                StatusBarText.Text = "Ready";
+            }
+        }
+
+        private async Task StopMariaDBAsync()
+        {
+            AddLog("Stopping MariaDB server...");
+            StatusBarText.Text = "Stopping MariaDB...";
+
+            try
+            {
+                await Task.Run(() =>
+                {
+                    PathManager.StopMariaDB();
+                });
+
+                // Wait a moment for the process to stop
+                await Task.Delay(2000);
+
+                AddLog("MariaDB stop command executed");
+                CheckProcessStatus();
+
+                if (!isMariaDBRunning)
+                {
+                    AddLog("MariaDB stopped successfully");
+                }
+                else
+                {
+                    AddLog("Warning: MariaDB process still detected after stop command");
+                }
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error stopping MariaDB: {ex.Message}");
+                MessageBox.Show($"Failed to stop MariaDB: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                StatusBarText.Text = "Ready";
+            }
+        }
+
+        private bool IsPortAvailable(int port)
+        {
+            try
+            {
+                // Prova ad aprire un listener sulla porta
+                using (var listener = new TcpListener(IPAddress.Loopback, port))
+                {
+                    listener.Start();
+                    listener.Stop();
+                    return true; // Porta disponibile
+                }
+            }
+            catch (SocketException)
+            {
+                // Porta già in uso
+                return false;
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Errore nel controllo porta: {ex.Message}");
+                return false;
+            }
+        }
+
+        private void OpenUrlInBrowser(string url, string linkName)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+                AddLog($"Opening {linkName}: {url}");
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error opening {linkName}: {ex.Message}");
+                MessageBox.Show($"Failed to open {linkName}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void ExecuteWordpressTool(string fileName, bool isExe, string toolName)
+        {
+            try
+            {
+                PathManager.ExecuteWordpressTool(fileName, isExe, toolName);
+                AddLog($"Executing Wordpress tool: {toolName} ({fileName})");
+            }
+            catch (FileNotFoundException ex)
+            {
+                AddLog($"Error: {ex.Message}");
+                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Error executing {toolName}: {ex.Message}");
+                MessageBox.Show($"Failed to execute {toolName}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+
+        private void LoadVirtualHosts()
+        {
+            try
+            {
+                string HTTPD_VHOST_PATH = PathManager.ApacheHttpdVhost;
+
+                if (!File.Exists(HTTPD_VHOST_PATH))
+                {
+                    MessageBox.Show($"File not found: {HTTPD_VHOST_PATH}", "Error",MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+
+                // Estrai i ServerName dal file
+                var virtualHosts = ParseVirtualHosts(HTTPD_VHOST_PATH);
+
+                // Pulisci i menu items esistenti (mantieni solo l'icona se presente)
+                VHostMenuItem.Items.Clear();
+
+                // Aggiungi i nuovi menu items
+                foreach (var vhost in virtualHosts)
+                {
+                    var menuItem = new MenuItem
+                    {
+                        Header = vhost.NameMenuItem,
+                        Tag = vhost, // Salva l'intero oggetto VirtualHostInfo
+                        Foreground = new SolidColorBrush(Color.FromRgb(224, 224, 224))
+                    };
+                    menuItem.Click += VHostWebSiteClick;
+                    VHostMenuItem.Items.Add(menuItem);
+                }                
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error during loading: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private void VHostWebSiteClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is MenuItem menuItem)
+            {
+                VirtualHostInfo obj = menuItem.Tag as VirtualHostInfo;
+
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = obj.FullUrl,
+                        UseShellExecute = true
+                    });
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Error opening website: {ex.Message}", "Error",MessageBoxButton.OK, MessageBoxImage.Error);
+                }
+            }
+        }
+
+
+        private List<VirtualHostInfo> ParseVirtualHosts(string filePath)
+        {
+            var virtualHosts = new List<VirtualHostInfo>();
+            var content = File.ReadAllText(filePath);
+
+            // Pattern per trovare ServerName dentro blocchi VirtualHost
+            // Cerca anche eventuali commenti dopo ServerName con
+            // #NAME: mia voce | QUERY: 
+            // posso avere anche più query string con #NAME: ... | QUERY: ....
+            var pattern = @"<VirtualHost[^>]*>(.*?)</VirtualHost>";
+            var matches = Regex.Matches(content, pattern, RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+            foreach (Match match in matches)
+            {
+                var vhostBlock = match.Groups[1].Value;
+                var lines = vhostBlock.Split('\n');
+
+                string serverName = null;
+                Dictionary<string, string> queryString = new Dictionary<string, string>();
+
+                foreach (var line in lines)
+                {
+                    var trimmedLine = line.Trim();
+
+                    // Cerca ServerName (ignora se commentato)
+                    if (trimmedLine.StartsWith("ServerName ", StringComparison.OrdinalIgnoreCase) && !trimmedLine.StartsWith("#"))
+                    {
+                        var parts = trimmedLine.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                        if (parts.Length > 1)
+                        {
+                            serverName = parts[1].Trim();
+                        }
+                    }
+
+                    // Cerca un commento speciale per la query string
+                    if (trimmedLine.StartsWith("#NAME:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string[] argstemp = trimmedLine.Split(new[] { '|' });
+                        if(argstemp.Length == 2)
+                        {
+                            queryString.Add(argstemp[0].Substring(6).Trim(), argstemp[1].Substring(7).Trim());
+                        }
+                    }
+
+
+                    // Cerca un commento speciale per la query string
+                    // Formato: #QUERY: /path?param=value
+                    //if (trimmedLine.StartsWith("#QUERY:", StringComparison.OrdinalIgnoreCase))
+                    //{
+                    //    queryString.Add(trimmedLine.Substring(7).Trim());
+                    //}
+                }
+
+                // Aggiungi solo se ServerName è stato trovato
+                if (!string.IsNullOrEmpty(serverName))
+                {
+                    // Verifica se esiste già
+                    if (!virtualHosts.Any(v => v.ServerName == serverName))
+                    {
+                        if(queryString.Count > 0)
+                        {
+                            foreach(var coppia in queryString)
+                            {
+                                virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = coppia.Value, NameMenuItem = coppia.Key});
+                            }
+                        }
+                        else
+                        {
+                            virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = null});
+                        }   
+                    }
+                }
+            }
+
+            return virtualHosts.OrderBy(v => v.ServerName).ToList();
+        }
+
+        //private List<string> ParseVirtualHosts(string filePath)
+        //{
+        //    var serverNames = new List<string>();
+        //    var content = File.ReadAllText(filePath);
+
+        //    // Pattern per trovare ServerName dentro blocchi VirtualHost
+        //    // Ignora le righe commentate con #
+        //    var pattern = @"<VirtualHost[^>]*>.*?ServerName\s+(\S+).*?</VirtualHost>";
+        //    var matches = Regex.Matches(content, pattern, RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+        //    foreach (Match match in matches)
+        //    {
+        //        if (match.Groups.Count > 1)
+        //        {
+        //            var serverName = match.Groups[1].Value.Trim();
+
+        //            // Verifica che la riga ServerName non sia commentata
+        //            var vhostBlock = match.Value;
+        //            var serverNameLine = vhostBlock.Split('\n')
+        //                .FirstOrDefault(line => line.Contains("ServerName") && line.Contains(serverName));
+
+        //            if (serverNameLine != null && !serverNameLine.TrimStart().StartsWith("#"))
+        //            {
+        //                if (!serverNames.Contains(serverName))
+        //                {
+        //                    serverNames.Add(serverName);
+        //                }
+        //            }
+        //        }
+        //    }
+
+        //    return serverNames.OrderBy(s => s).ToList();
+        //}
+    }
+
+
+    public class VirtualHostInfo
+    {
+        public string NameMenuItem { get; set; }
+        public string ServerName { get; set; }
+        public string QueryString { get; set; }
+
+        public string FullUrl => string.IsNullOrEmpty(QueryString)
+            ? $"http://{ServerName}"
+            : $"http://{ServerName}{QueryString}";
+    }
+}
