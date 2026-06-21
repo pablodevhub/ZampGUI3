@@ -199,57 +199,48 @@ namespace ZampGUI3
                             AddLog("Settings saved successfully");
                         }
                         break;
+                    //case "WpNewWebsite":
+                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.NewWebsite.FileName,
+                    //                         PathManager.WordpressToolsConfig.NewWebsite.UseExe,
+                    //                         "wpnewinstance");
+                    //    break;
+                    //case "WpSaveWebsite":
+                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.SaveWebsite.FileName,
+                    //                         PathManager.WordpressToolsConfig.SaveWebsite.UseExe,
+                    //                         "wpsaveinstance");
+                    //    break;
+                    //case "WpRestoreWebsite":
+                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.RestoreWebsite.FileName,
+                    //                         PathManager.WordpressToolsConfig.RestoreWebsite.UseExe,
+                    //                         "wprestoreinstance");
+                    //    break;
+                    //case "WpDeleteWebsite":
+                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.DeleteWebsite.FileName,
+                    //                         PathManager.WordpressToolsConfig.DeleteWebsite.UseExe,
+                    //                         "wpdeleteinstance");
+                    //    break;
                     case "WpNewWebsite":
-                        //Come configurare i tool:
-                        //Per cambiare tra.exe e .bat, modifica semplicemente la configurazione in WordpressToolsConfig:
-                                                
-                        // Esempio: cambiare da .exe a .bat
-                        //public static readonly (string FileName, bool UseExe) NewWebsite = ("wp_new.bat", false);
-
-                        // Esempio: cambiare da .bat a .exe
-                        //public static readonly (string FileName, bool UseExe) SaveWebsite = ("wp_save.exe", true);
-
-                        //Variabili d'ambiente passate:
-
-                        //PATH - Include Apache, MariaDB e PHP
-                        //ZAMPGUI_PATH - Path base
-                        //PHPIniDir - Cartella PHP
-                        //CURRENT_VERS - Versione corrente
-                        //APACHE_PATH - Cartella Apache
-                        //MARIADB_PATH - Cartella MariaDB
-                        //PHP_PATH - Cartella PHP
-                        //HTDOCS_PATH - Cartella htdocs
-                        //HTTP_PORT - Porta HTTP
-                        //MARIADB_PORT - Porta MariaDB
-                        //MARIADB_USER - Username MariaDB
-                        //MARIADB_PASSWORD - Password MariaDB
-                        
-                        //I tool devono essere posizionati nella cartella {pathBase}/tools/.
-                        
-
-                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.NewWebsite.FileName,
-                                             PathManager.WordpressToolsConfig.NewWebsite.UseExe,
-                                             "wpnewinstance");
+                        // Open the WordPress Manager window on the "New Site" tab
+                        OpenWordPressManager("new");
                         break;
+
                     case "WpSaveWebsite":
-                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.SaveWebsite.FileName,
-                                             PathManager.WordpressToolsConfig.SaveWebsite.UseExe,
-                                             "wpsaveinstance");
+                        // Open the WordPress Manager window on the "Save / Backup" tab
+                        OpenWordPressManager("save");
                         break;
+
                     case "WpRestoreWebsite":
-                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.RestoreWebsite.FileName,
-                                             PathManager.WordpressToolsConfig.RestoreWebsite.UseExe,
-                                             "wprestoreinstance");
+                        // Open the WordPress Manager window on the "Restore" tab
+                        OpenWordPressManager("restore");
                         break;
+
                     case "WpDeleteWebsite":
-                        ExecuteWordpressTool(PathManager.WordpressToolsConfig.DeleteWebsite.FileName,
-                                             PathManager.WordpressToolsConfig.DeleteWebsite.UseExe,
-                                             "wpdeleteinstance");
+                        // Open the WordPress Manager window on the "Delete" tab
+                        OpenWordPressManager("delete");
                         break;
                 }
             }
         }
-
 
         private void OpenHomepage()
         {
@@ -276,6 +267,28 @@ namespace ZampGUI3
                 AddLog($"Error opening homepage: {ex.Message}");
                 MessageBox.Show($"Failed to open homepage: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
+        }
+
+        /// <summary>
+        /// Opens the unified WordPress Manager window on a specific tab.
+        /// All four WP menu items share this single window.
+        /// </summary>
+        /// <param name="tab">One of: "new" | "save" | "restore" | "delete"</param>
+        private void OpenWordPressManager(string tab)
+        {
+            // PathManager.ApacheHtdocs is the static property that returns
+            // the htdocs path of the currently active Apache instance.
+            string htdocs = PathManager.ApacheHtdocs;
+
+            var wpWindow = new WordPressManagerWindow(htdocs, this.configManager)
+            {
+                Owner = this
+            };
+
+            // Jump directly to the requested tab
+            wpWindow.OpenOnTab(tab);
+
+            wpWindow.ShowDialog();
         }
 
         private async void CheckForUpdates_MetodoPOST()
