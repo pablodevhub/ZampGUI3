@@ -1,24 +1,23 @@
 # ZampGUI3
 
-> **ZampGUI3** è un'ambiente di sviluppo web portatile per **Windows 64-bit** che utilizza Apache, PHP, MariaDB, phpMyAdmin, Adminer.
+> **ZampGUI3** is a portable web development environment for **Windows 64-bit** that uses Apache, PHP, MariaDB, phpMyAdmin, Adminer.
 
-[ZampGUI Website](https://zampgui.pubcloud.net/)  
-[Version](https://zampgui.pubcloud.net/)  
-\[License\]  
-\[Platform\]
-
----
-
-## **Descrizione**
-
-ZampGUI3 è una **soluzione** per sviluppatori web che necessitano di un ambiente locale **portatile** per Windows 64-bit. 
+[ZampGUI Website](https://zampgui.pubcloud.net/)
+[Version](https://zampgui.pubcloud.net/)
+[License]
+[Platform]
 
 ---
 
-## **Cosa include ZampGUI3**
+## **Description**
 
+ZampGUI3 is a **solution** for web developers who need a **portable** local environment for Windows 64-bit.
 
-| Componente       | Versione                |
+---
+
+## **What ZampGUI3 Includes**
+
+| Component       | Version                |
 | ---------------- | ----------------------- |
 | **Apache Httpd** | 2.4.67                  |
 | **PHP**          | 8.5.7 / 8.4.21 / 8.3.31 |
@@ -29,127 +28,121 @@ ZampGUI3 è una **soluzione** per sviluppatori web che necessitano di un ambient
 | **XDebug**       | 3.5.1                   |
 | **WP-CLI**       | 2.12.0                  |
 
-
 ---
 
-## **Credenziali MariaDB**
+## **MariaDB Credentials**
 
-
-| Campo        | Valore |
-| ------------ | ------ |
-| **Utente**   | `root` |
+| Field      | Value |
+| ---------- | ----- |
+| **User**   | `root` |
 | **Password** | `root` |
 
+---
+
+## **System Requirements**
+
+- **Operating System**: Windows 11 (64-bit)
+- **Disk Space**: ~500 MB (depends on included versions)
+- **Permissions**: No administrator permissions required for execution
 
 ---
 
-## **Requisiti di Sistema**
+## **Installation and Usage**
 
-- **Sistema Operativo**: Windows 11 (64-bit)
-- **Spazio su disco**: \~500 MB (dipende dalle versioni incluse)
-- **Permessi**: Nessun permesso di amministratore richiesto per l'esecuzione
+### 1️⃣ **Download ZampGUI3**
 
----
+Download the latest version from: [https://zampgui.pubcloud.net/](https://zampgui.pubcloud.net/)
 
-## **Installazione e Utilizzo**
+### 2️⃣ **Extract the Archive**
 
-### 1️⃣ **Scarica ZampGUI3**
+Extract the ZIP file to a folder of your choice (e.g., `C:\ZampGUI3`)
 
-Scarica l'ultima versione da: [https://zampgui.pubcloud.net/](https://zampgui.pubcloud.net/)
+### 3️⃣ **Run the Program**
 
-### 2️⃣ **Estrai l'archivio**
+Start the **`ZampGUI3_Run.exe`** file in the root of the extracted folder
 
-Estrai il file ZIP in una cartella di tua scelta (es. `C:\ZampGUI3`)
-
-### 3️⃣ **Esegui il programma**
-
-Avvia il file **`ZampGUI3_Run.exe`** nella root della cartella estratta
-
-> **Nota**: Non è necessario installare nulla. ZampGUI3 è completamente portatile!
+> **Note**: No installation is required. ZampGUI3 is completely portable!
 
 ---
 
-## **Interfaccia Grafica (ZampGUI3)**
+## **Graphical Interface (ZampGUI3)**
 
-Il progetto **ZampGUI3** (questo repository) è l'**interfaccia grafica WPF** che permette di:
+The **ZampGUI3** project (this repository) is the **WPF graphical interface** that allows you to:
 
 ### **Dashboard**
 
-- Visualizzare lo stato di **Apache** e **MariaDB** (avviato/fermo)
-- Vedere le versioni di tutti i componenti installati
-- Accedere rapidamente alle impostazioni
+- View the status of **Apache** and **MariaDB** (started/stopped)
+- See the versions of all installed components
+- Quickly access settings
 
-### **Gestione Server**
+### **Server Management**
 
-- **Apache**: Avvia/Ferma/Riavvia
-- **MariaDB**: Avvia/Ferma
-- **Host Virtuali**: Aggiungi, modifica, rimuovi siti web virtuali
-- **Porte**: Configurazione personalizzata delle porte HTTP
+- **Apache**: Start/Stop/Restart
+- **MariaDB**: Start/Stop
+- **Virtual Hosts**: Add, modify, remove virtual websites
+- **Ports**: Custom HTTP port configuration
 
-### **Editor di Configurazione**
+### **Configuration Editor**
 
-- Modifica **`httpd.conf`** (Apache)
-- Modifica **`php.ini`** (PHP)
-- Modifica **`my.ini`** (MariaDB)
-- Modifica **`hosts`** di Windows
+- Edit **`httpd.conf`** (Apache)
+- Edit **`php.ini`** (PHP)
+- Edit **`my.ini`** (MariaDB)
+- Edit Windows **`hosts`** file
 
-### **Strumenti WordPress**
+### **WordPress Tools**
 
-- **Nuova Istanza**: Crea un nuovo sito WordPress in pochi click
-- **Salva Istanza**: Backup completo di un sito WordPress
-- **Ripristina Istanza**: Ripristina un backup precedente
-- **Elimina Istanza**: Rimuovi un'istanza WordPress
+- **New Instance**: Create a new WordPress site in a few clicks
+- **Save Instance**: Full backup of a WordPress site
+- **Restore Instance**: Restore a previous backup
+- **Delete Instance**: Remove a WordPress instance
 
-### **Accesso Rapido**
+### **Quick Access**
 
 - **phpMyAdmin**: `http://localhost/pma/`
 - **Adminer**: `http://localhost/adminer/`
-- **Info PHP**: `http://localhost/info.php`
+- **PHP Info**: `http://localhost/info.php`
 
-### **Impostazioni**
+### **Settings**
 
-- Gestione versioni PHP
-- Impostazioni di rete e porte
-- Controllo aggiornamenti automatici
+- PHP version management
+- Network and port settings
+- Automatic update checking
 
 ---
 
-## **Struttura del Progetto**
+## **Project Structure**
 
-```
 ZampGUI3/
-├── App.xaml, App.xaml.cs          # Punto di ingresso dell'applicazione WPF
-├── MainWindow.xaml, .cs           # Finestra principale con dashboard e controlli
-├── ConfigManager.cs               # Gestione file di configurazione INI
-├── PathManager.cs                 # Gestione percorsi e variabili d'ambiente
-├── WordPressManagerWindow.xaml    # Finestra gestione WordPress
-├── OptionsWindow.xaml             # Finestra impostazioni
-├── MessageDialogWindow.xaml       # Finestre di dialogo personalizzate
-├── ProcessHelper.cs               # Gestione processi (Apache, MariaDB)
-├── ZampGUI3.csproj                # File progetto Visual Studio
-└── icons/                         # Icone dell'applicazione
-```
+├── App.xaml, App.xaml.cs          # Application entry point
+├── MainWindow.xaml, .cs           # Main window with dashboard and controls
+├── ConfigManager.cs               # INI configuration file management
+├── PathManager.cs                 # Path and environment variable management
+├── WordPressManagerWindow.xaml    # WordPress management window
+├── OptionsWindow.xaml             # Settings window
+├── MessageDialogWindow.xaml       # Custom dialog windows
+├── ProcessHelper.cs               # Process management (Apache, MariaDB)
+├── ZampGUI3.csproj                # Visual Studio project file
+└── icons/                         # Application icons
+
 
 ---
 
-## **Tecnologie Utilizzate**
+## **Technologies Used**
 
+| Technology      | Version | Usage               |
+| --------------- | ------- | ------------------- |
+| **C#**          | .NET 8+ | Main language       |
+| **WPF**         | -       | Graphical interface |
+| **XAML**        | -       | UI definition        |
+| **Visual Studio** | 2026  | Recommended IDE     |
 
-| Tecnologia        | Versione | Utilizzo            |
-| ----------------- | -------- | ------------------- |
-| **C#**            | .NET 8+  | Lingua principale   |
-| **WPF**           | -        | Interfaccia grafica |
-| **XAML**          | -        | Definizione UI      |
-| **Visual Studio** | 2026     | IDE consigliato     |
+## **License**
 
-
-## **Licenza**
-
-ZampGUI3 è un software **gratuito** per uso personale e professionale.
+ZampGUI3 is **free** software for personal and professional use.
 
 ---
 
-## **Ringraziamenti**
+## **Acknowledgments**
 
-- Alla community di Apache, PHP e MariaDB
-- A chi utilizza ZampGUI3 per i propri progetti
+- To the Apache, PHP, and MariaDB communities
+- To everyone who uses ZampGUI3 for their projects
