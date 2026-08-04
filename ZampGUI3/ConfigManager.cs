@@ -11,6 +11,13 @@ namespace ZampGUI3
     {
         public string ConfigFilePath { get; private set; }
 
+        // False when config.ini was missing at startup. LoadConfig() (which is the only
+        // method that writes to the file) checks this so we never recreate config.ini out
+        // from under a user who is just about to see the "file not found" shutdown happen -
+        // Application.Current.Shutdown() only *requests* a shutdown, it doesn't stop the
+        // rest of the constructor/caller from running first.
+        private readonly bool isValid = true;
+
         [DllImport("kernel32", CharSet = CharSet.Unicode)]
         private static extern int GetPrivateProfileString(string section, string key, string defaultValue, StringBuilder retVal, int size, string filePath);
 
@@ -24,6 +31,7 @@ namespace ZampGUI3
 
             if (!File.Exists(ConfigFilePath))
             {
+                isValid = false;
                 MessageBox.Show("Configuration file 'config.ini' not found. The application will now exit.", "Configuration Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 Application.Current.Shutdown();
             }
@@ -31,6 +39,8 @@ namespace ZampGUI3
 
         public void LoadConfig()
         {
+            if (!isValid) return;
+
             // Generate UUID if not present
             string uuid = GetValue("ImpostazioniGenerali", "uuid", "");
             if (string.IsNullOrEmpty(uuid))
@@ -55,9 +65,21 @@ namespace ZampGUI3
 
         public string GetValue(string section, string key, string defaultValue = "")
         {
-            StringBuilder temp = new StringBuilder(255);
-            GetPrivateProfileString(section, key, defaultValue, temp, 255, ConfigFilePath);
-            return temp.ToString();
+            // Start generously (old code used a fixed 255-char buffer, which silently
+            // truncated long paths/URLs). Grow and retry if the value doesn't fit.
+            int bufferSize = 1024;
+            while (true)
+            {
+                StringBuilder temp = new StringBuilder(bufferSize);
+                int length = GetPrivateProfileString(section, key, defaultValue, temp, bufferSize, ConfigFilePath);
+
+                if (length < bufferSize - 1 || bufferSize >= 65536)
+                {
+                    return temp.ToString();
+                }
+
+                bufferSize *= 4;
+            }
         }
 
         public int GetInt(string section, string key, int defaultValue = 0)

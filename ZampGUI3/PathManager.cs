@@ -1,8 +1,10 @@
 ﻿using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace ZampGUI3
@@ -26,175 +28,50 @@ namespace ZampGUI3
             return _configManager?.GetValue("FolderName", "currentvers", "") ?? "";
         }
 
-        public static string ApacheExe
+        private static string GetApacheFolderName()
         {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string apacheFolderName = _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
-
-                return Path.Combine(pathBase, "Apps", currentVers, apacheFolderName, "bin", "httpd.exe");
-            }
+            return _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
         }
 
-        public static string ApacheFolder
+        private static string GetMariaDbFolderName()
         {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string apacheFolderName = _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
-
-                return Path.Combine(pathBase, "Apps", currentVers, apacheFolderName);
-            }
+            return _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
         }
 
-        public static string ApacheHtdocs
+        private static string GetPhpFolderName()
         {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string apacheFolderName = _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
-
-                return Path.Combine(pathBase, "Apps", currentVers, apacheFolderName, "htdocs");
-            }
+            return _configManager?.GetValue("FolderName", "phpFolderName", "php") ?? "php";
         }
 
-        public static string MariaDbExe
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
+        // "<pathBase>/Apps" - everything else hangs off this.
+        private static string AppsFolder => Path.Combine(GetPathBase(), "Apps");
 
-                return Path.Combine(pathBase, "Apps", mariadbFolderName, "bin", "mariadbd.exe");
-            }
-        }
+        // "<pathBase>/Apps/<currentVers>" - root of the currently selected Apache+PHP version.
+        private static string CurrentVersFolder => Path.Combine(AppsFolder, GetCurrentVers());
 
-        public static string MariaDbFolder
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
+        public static string ApacheFolder => Path.Combine(CurrentVersFolder, GetApacheFolderName());
+        public static string ApacheExe => Path.Combine(ApacheFolder, "bin", "httpd.exe");
+        public static string ApacheHtdocs => Path.Combine(ApacheFolder, "htdocs");
+        public static string ApacheHttpdConf => Path.Combine(ApacheFolder, "conf", "httpd.conf");
+        public static string ApacheHttpdVhost => Path.Combine(ApacheFolder, "conf", "extra", "httpd-vhosts.conf");
 
-                return Path.Combine(pathBase, "Apps", mariadbFolderName);
-            }
-        }
+        public static string MariaDbFolder => Path.Combine(AppsFolder, GetMariaDbFolderName());
+        public static string MariaDbExe => Path.Combine(MariaDbFolder, "bin", "mariadbd.exe");
+        public static string MariaDbClientExe => Path.Combine(MariaDbFolder, "bin", "mariadb.exe");
+        public static string MariaDbDumpExe => Path.Combine(MariaDbFolder, "bin", "mariadb-dump.exe");
+        public static string MariaDbIni => Path.Combine(MariaDbFolder, "data", "my.ini");
 
-        public static string PhpFolder
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string phpFolderName = _configManager?.GetValue("FolderName", "phpFolderName", "php") ?? "php";
+        public static string PhpFolder => Path.Combine(CurrentVersFolder, GetPhpFolderName());
+        public static string PhpIni => Path.Combine(PhpFolder, "php.ini");
 
-                return Path.Combine(pathBase, "Apps", currentVers, phpFolderName);
-            }
-        }
+        public static string ComposerBat => Path.Combine(AppsFolder, "composer", "composer.bat");
+        public static string DartSASSBat => Path.Combine(AppsFolder, "dart-sass", "sass.bat");
+        public static string NodeExe => Path.Combine(AppsFolder, "node", "node.exe");
+        public static string GITExe => Path.Combine(AppsFolder, "PortableGit", "bin", "git.exe");
+        public static string WPCLIBat => Path.Combine(AppsFolder, "wp-cli", "wp.bat");
 
-        public static string ApacheHttpdConf
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string apacheFolderName = _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
-
-                return Path.Combine(pathBase, "Apps", currentVers, apacheFolderName, "conf", "httpd.conf");
-            }
-        }
-
-        public static string ApacheHttpdVhost
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string apacheFolderName = _configManager?.GetValue("FolderName", "apacheFolderName", "Apache24") ?? "Apache24";
-
-                return Path.Combine(pathBase, "Apps", currentVers, apacheFolderName, "conf", "extra", "httpd-vhosts.conf");
-            }
-        }
-
-        public static string PhpIni
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string currentVers = GetCurrentVers();
-                string phpFolderName = _configManager?.GetValue("FolderName", "phpFolderName", "php") ?? "php";
-
-                return Path.Combine(pathBase, "Apps", currentVers, phpFolderName, "php.ini");
-            }
-        }
-
-        public static string MariaDbIni
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-
-                return Path.Combine(pathBase, "Apps", mariadbFolderName, "data", "my.ini");
-            }
-        }
-
-        public static string ComposerBat
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                return Path.Combine(pathBase, "Apps", "composer", "composer.bat");
-            }
-        }
-
-        public static string DartSASSBat
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                return Path.Combine(pathBase, "Apps", "dart-sass", "sass.bat");
-            }
-        }
-
-        public static string NodeExe
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                return Path.Combine(pathBase, "Apps", "node", "node.exe");
-            }
-        }
-
-        public static string GITExe
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                return Path.Combine(pathBase, "Apps", "PortableGit", "bin", "git.exe");
-            }
-        }
-
-        public static string WPCLIBat
-        {
-            get
-            {
-                string pathBase = GetPathBase();
-                return Path.Combine(pathBase, "Apps", "wp-cli", "wp.bat");
-            }
-        }
-
-        public static string WindowsHostsFile
-        {
-            get
-            {
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
-            }
-        }
+        public static string WindowsHostsFile =>
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "drivers", "etc", "hosts");
 
         public static void OpenFileWithEditor(string filePath, string editorPath)
         {
@@ -271,20 +148,9 @@ namespace ZampGUI3
                 string mariadbBinDir = Path.GetDirectoryName(MariaDbExe);
                 string phpDir = PhpFolder;
                 string composerBatDir = Path.GetDirectoryName(ComposerBat);
-                //string dartsassBatDir = Path.GetDirectoryName(DartSASSBat);
-                //string nodeBinDir = Path.GetDirectoryName(NodeExe);
-                //string gitBinDir = Path.GetDirectoryName(GITExe);
                 string wpcliBatDir = Path.GetDirectoryName(WPCLIBat);
 
-
-                // Get current PATH environment variable
-                //string currentPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
-
-                // Build new PATH with additional directories
-                //string newPath = $"{apacheBinDir};{mariadbBinDir};{phpDir};{currentPath}";
-
                 // Create a batch file to display the message and keep console open
-                //string tempBatchFile = Path.Combine(Path.GetTempPath(), "zampgui_console.bat");
                 string tempBatchFile = Path.Combine(AppContext.BaseDirectory, "zampgui_console.bat");
 
                 StringBuilder batchContent = new StringBuilder();
@@ -301,22 +167,11 @@ namespace ZampGUI3
                 batchContent.AppendLine($"echo [MariaDB Bin] {mariadbBinDir}");
                 batchContent.AppendLine($"echo [PHP Folder] {phpDir}");
                 batchContent.AppendLine($"echo [Composer Folder] {composerBatDir}");
-                //batchContent.AppendLine($"echo [DART-SASS Folder] {dartsassBatDir}");
-                //batchContent.AppendLine($"echo [Node Folder] {nodeBinDir}");
-                //batchContent.AppendLine($"echo [Git Folder] {gitBinDir}");
                 batchContent.AppendLine($"echo [WP-CLI Folder] {wpcliBatDir}");
                 batchContent.AppendLine("echo.");
-                //batchContent.AppendLine("echo Environment Variables:");
-                //batchContent.AppendLine($"echo ZAMPGUI_PATH = {GetPathBase()}");
-                //batchContent.AppendLine($"echo PHPIniDir = {phpDir}");
-                //batchContent.AppendLine($"echo CURRENT_VERS = {GetCurrentVers()}");
-                //batchContent.AppendLine("echo.");
                 batchContent.AppendLine("echo ========================================");
                 batchContent.AppendLine("echo.");
                 batchContent.AppendLine($"set \"PATH={wpcliBatDir};%PATH%\"");
-                //batchContent.AppendLine($"set \"PATH={gitBinDir};%PATH%\"");
-                //batchContent.AppendLine($"set \"PATH={nodeBinDir};%PATH%\"");
-                //batchContent.AppendLine($"set \"PATH={dartsassBatDir};%PATH%\"");
                 batchContent.AppendLine($"set \"PATH={composerBatDir};%PATH%\"");
                 batchContent.AppendLine($"set \"PATH={phpDir};%PATH%\"");
                 batchContent.AppendLine($"set \"PATH={mariadbBinDir};%PATH%\"");
@@ -402,6 +257,70 @@ namespace ZampGUI3
             return startInfo;
         }
 
+        /// <summary>
+        /// Runs "httpd -t" to validate httpd.conf/vhosts before actually starting Apache.
+        /// Returns null if the config is valid, otherwise the error output from httpd.
+        /// </summary>
+        public static async Task<string> TestApacheConfigAsync()
+        {
+            if (!File.Exists(ApacheExe))
+            {
+                return $"Apache executable not found: {ApacheExe}";
+            }
+
+            ProcessStartInfo startInfo = new ProcessStartInfo
+            {
+                FileName = ApacheExe,
+                Arguments = "-t",
+                WorkingDirectory = ApacheFolder,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+
+            using Process process = new Process { StartInfo = startInfo };
+            process.Start();
+
+            string output = await process.StandardOutput.ReadToEndAsync();
+            string error = await process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();
+
+            if (process.ExitCode == 0)
+            {
+                return null;
+            }
+
+            string details = string.IsNullOrWhiteSpace(error) ? output : error;
+            return string.IsNullOrWhiteSpace(details) ? $"httpd -t exited with code {process.ExitCode}" : details.Trim();
+        }
+
+        /// <summary>
+        /// MariaDB has no equivalent to "httpd -t", so we just make sure the executable,
+        /// config file and data directory it needs are actually there before starting it.
+        /// Returns null if everything looks fine, otherwise a description of what's missing.
+        /// </summary>
+        public static string ValidateMariaDbConfig()
+        {
+            if (!File.Exists(MariaDbExe))
+            {
+                return $"MariaDB executable not found: {MariaDbExe}";
+            }
+
+            if (!File.Exists(MariaDbIni))
+            {
+                return $"MariaDB config file not found: {MariaDbIni}";
+            }
+
+            string dataDir = Path.Combine(MariaDbFolder, "data");
+            if (!Directory.Exists(dataDir))
+            {
+                return $"MariaDB data directory not found: {dataDir}";
+            }
+
+            return null;
+        }
+
         public static Process StartApache()
         {
             if (!File.Exists(ApacheExe))
@@ -421,8 +340,6 @@ namespace ZampGUI3
                 throw new FileNotFoundException($"MariaDB executable not found: {MariaDbExe}");
             }
 
-            string dataDir = Path.Combine(MariaDbFolder, "data");
-            //ProcessStartInfo startInfo = CreateProcessStartInfo(MariaDbExe, $"--datadir=\"{dataDir}\"", MariaDbFolder);
             ProcessStartInfo startInfo = CreateProcessStartInfo(MariaDbExe, "", MariaDbFolder);
             Process process = Process.Start(startInfo);
             return process;
@@ -430,10 +347,11 @@ namespace ZampGUI3
 
         public static void StopApache()
         {
-            // Find and kill all httpd processes
-            Process[] processes = Process.GetProcessesByName("httpd");
+            // Only touch httpd processes running from our own Apache exe, never someone
+            // else's Apache installation that happens to share the process name.
+            List<Process> processes = ProcessHelper.GetOwnProcesses("httpd", ApacheExe);
 
-            if (processes.Length == 0)
+            if (processes.Count == 0)
             {
                 throw new Exception("No Apache process found to stop");
             }
@@ -449,15 +367,19 @@ namespace ZampGUI3
                 {
                     // Process might have already exited
                 }
+                finally
+                {
+                    process.Dispose();
+                }
             }
         }
 
         public static void StopMariaDB()
         {
-            // Find and kill all mariadbd processes
-            Process[] processes = Process.GetProcessesByName("mariadbd");
+            // Only touch mariadbd processes running from our own MariaDB exe.
+            List<Process> processes = ProcessHelper.GetOwnProcesses("mariadbd", MariaDbExe);
 
-            if (processes.Length == 0)
+            if (processes.Count == 0)
             {
                 throw new Exception("No MariaDB process found to stop");
             }
@@ -472,6 +394,10 @@ namespace ZampGUI3
                 catch (Exception)
                 {
                     // Process might have already exited
+                }
+                finally
+                {
+                    process.Dispose();
                 }
             }
         }
@@ -492,7 +418,7 @@ namespace ZampGUI3
             try
             {
                 // Build full path to the tool
-                string toolsPath = Path.Combine(GetPathBase(), "Apps", "ZampGUI3_Console");
+                string toolsPath = Path.Combine(AppsFolder, "ZampGUI3_Console");
                 string fullPath = Path.Combine(toolsPath, fileName);
                 string percorsoFileZip = null;
 
@@ -575,36 +501,14 @@ namespace ZampGUI3
                     };
                 }
 
-                // Add environment variables
-                //string apacheBinDir = Path.GetDirectoryName(ApacheExe);
-                //string mariadbBinDir = Path.GetDirectoryName(MariaDbExe);
-                //string phpDir = PhpFolder;
-
-                // Get current PATH
-                //string currentPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
-                //string newPath = $"{apacheBinDir};{mariadbBinDir};{phpDir};{currentPath}";
-
-                // Set environment variables
-                //startInfo.EnvironmentVariables["PATH"] = newPath;
+                // Set environment variables for the tool
                 startInfo.EnvironmentVariables["ZAMPGUIPATH"] = GetPathBase();
                 startInfo.EnvironmentVariables["ZAMPGUIFOLDERNAME"] = "ZampGUI3";
-                //startInfo.EnvironmentVariables["PHPIniDir"] = phpDir;
                 startInfo.EnvironmentVariables["CURRENT_VERS"] = GetCurrentVers();
-                //startInfo.EnvironmentVariables["APACHE_PATH"] = ApacheFolder;
-                //startInfo.EnvironmentVariables["MARIADB_PATH"] = MariaDbFolder;
                 startInfo.EnvironmentVariables["MARIADBBIN"] = Path.GetDirectoryName(MariaDbExe);
-                //startInfo.EnvironmentVariables["PHP_PATH"] = phpDir;
-                //startInfo.EnvironmentVariables["HTDOCS_PATH"] = ApacheHtdocs;
 
                 string httpPort = _configManager?.GetValue("Porte", "httpPort", "80") ?? "80";
-                //string mariadbPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
-                //string mariadbUser = _configManager?.GetValue("MariaDB", "user", "root") ?? "root";
-                //string mariadbPassword = _configManager?.GetValue("MariaDB", "password", "") ?? "";
-
                 startInfo.EnvironmentVariables["HTTPPORT"] = httpPort;
-                //startInfo.EnvironmentVariables["MARIADB_PORT"] = mariadbPort;
-                //startInfo.EnvironmentVariables["MARIADB_USER"] = mariadbUser;
-                //startInfo.EnvironmentVariables["MARIADB_PASSWORD"] = mariadbPassword;
 
                 // Start the process
                 Process.Start(startInfo);

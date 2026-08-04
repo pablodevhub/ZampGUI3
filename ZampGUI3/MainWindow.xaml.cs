@@ -26,6 +26,15 @@ namespace ZampGUI3
         private bool isApacheOperationInProgress = false;
         private bool isMariaDBOperationInProgress = false;
 
+        // Handles of the Apache/MariaDB processes WE started. When set, their Exited event
+        // gives an instant status update instead of waiting for the next timer tick.
+        // Processes started outside the GUI are still picked up by the timer fallback below.
+        private Process apacheProcess;
+        private Process mariaDBProcess;
+
+        private DispatcherTimer apacheLogTailTimer;
+        private long apacheLogLastLength = -1;
+
         public MainWindow()
         {
             InitializeComponent();
@@ -86,6 +95,12 @@ namespace ZampGUI3
             processCheckTimer.Interval = TimeSpan.FromSeconds(checkInterval);
             processCheckTimer.Tick += ProcessCheckTimer_Tick;
             processCheckTimer.Start();
+
+            // Live tail of Apache's error.log into the "Apache Error Log" tab
+            apacheLogTailTimer = new DispatcherTimer();
+            apacheLogTailTimer.Interval = TimeSpan.FromSeconds(2);
+            apacheLogTailTimer.Tick += ApacheLogTailTimer_Tick;
+            apacheLogTailTimer.Start();
 
             // Log application start
             AddLog("ZampGUI3 application started");
@@ -545,6 +560,13 @@ namespace ZampGUI3
         protected override void OnClosed(EventArgs e)
         {
             processCheckTimer?.Stop();
+            apacheLogTailTimer?.Stop();
+
+            // Release our handles without touching the actual Apache/MariaDB processes -
+            // they're meant to keep running after the GUI closes.
+            apacheProcess?.Dispose();
+            mariaDBProcess?.Dispose();
+
             AddLog("ZampGUI3 application closed");
             base.OnClosed(e);
         }
@@ -562,31 +584,102 @@ namespace ZampGUI3
             CheckProcessStatus();
         }
 
+        /// <summary>
+        /// Reads whatever has been appended to Apache's error.log since the last tick and
+        /// shows it in the "Apache Error Log" tab. Uses FileShare.ReadWrite so it can read
+        /// the file while Apache still has it open for writing.
+        /// </summary>
+        private void ApacheLogTailTimer_Tick(object sender, EventArgs e)
+        {
+            string logPath = Path.Combine(PathManager.ApacheFolder, "logs", "error.log");
+
+            try
+            {
+                if (!File.Exists(logPath))
+                {
+                    return;
+                }
+
+                using var stream = new FileStream(logPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+
+                if (apacheLogLastLength < 0)
+                {
+                    // First read after startup: just show the tail end, not the whole history.
+                    apacheLogLastLength = Math.Max(0, stream.Length - 20000);
+                }
+                else if (stream.Length < apacheLogLastLength)
+                {
+                    // Log file was rotated/truncated since the last read.
+                    apacheLogLastLength = 0;
+                }
+
+                stream.Seek(apacheLogLastLength, SeekOrigin.Begin);
+                using var reader = new StreamReader(stream);
+                string newText = reader.ReadToEnd();
+                apacheLogLastLength = stream.Length;
+
+                if (!string.IsNullOrEmpty(newText))
+                {
+                    ApacheLogTextBox.AppendText(newText);
+                    ApacheLogTextBox.ScrollToEnd();
+                }
+            }
+            catch (IOException)
+            {
+                // Apache may briefly lock the file while writing/rotating - just retry next tick.
+            }
+        }
+
         private void CheckProcessStatus()
         {
-            // Check Apache status
+            // Check Apache status - only OUR httpd.exe counts, not some unrelated Apache
+            // install running on the same machine.
             bool wasApacheRunning = isApacheRunning;
-            isApacheRunning = ProcessHelper.IsProcessRunning("httpd");
+            isApacheRunning = ProcessHelper.IsOwnProcessRunning("httpd", PathManager.ApacheExe);
             UpdateStatusIndicator(ApacheStatusIndicator, isApacheRunning);
             UpdateButtonText(BtnToggleApache, isApacheRunning, "Apache");
 
-            // Log if status changed
             if (wasApacheRunning != isApacheRunning)
             {
                 AddLog($"Apache status changed: {(isApacheRunning ? "Running" : "Stopped")}");
+                if (!isApacheRunning)
+                {
+                    apacheProcess?.Dispose();
+                    apacheProcess = null;
+                }
             }
 
-            // Check MariaDB status
+            // Check MariaDB status - only OUR mariadbd.exe counts.
             bool wasMariaDBRunning = isMariaDBRunning;
-            isMariaDBRunning = ProcessHelper.IsProcessRunning("mariadbd");
+            isMariaDBRunning = ProcessHelper.IsOwnProcessRunning("mariadbd", PathManager.MariaDbExe);
             UpdateStatusIndicator(MariaDBStatusIndicator, isMariaDBRunning);
             UpdateButtonText(BtnToggleMariaDB, isMariaDBRunning, "MariaDB");
 
-            // Log if status changed
             if (wasMariaDBRunning != isMariaDBRunning)
             {
                 AddLog($"MariaDB status changed: {(isMariaDBRunning ? "Running" : "Stopped")}");
+                if (!isMariaDBRunning)
+                {
+                    mariaDBProcess?.Dispose();
+                    mariaDBProcess = null;
+                }
             }
+        }
+
+        /// <summary>
+        /// Fired (on a background thread) the instant a process we started ourselves exits.
+        /// Marshals back to the UI thread and re-checks status immediately instead of waiting
+        /// for the next timer tick.
+        ///
+        /// Must use BeginInvoke (async), not Invoke: CheckProcessStatus() disposes the very
+        /// Process object whose Exited event is calling us. Process.Dispose() waits for that
+        /// Exited callback to finish running before it can clean up - if we blocked here with
+        /// a synchronous Invoke until CheckProcessStatus() (and its Dispose call) returned,
+        /// the callback thread and the UI thread would wait on each other forever.
+        /// </summary>
+        private void OnTrackedProcessExited(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke((Action)CheckProcessStatus);
         }
 
         private void UpdateStatusIndicator(System.Windows.Shapes.Ellipse indicator, bool isRunning)
@@ -636,19 +729,8 @@ namespace ZampGUI3
                 else
                 {
                     int httpPort = Convert.ToInt32(configManager.GetValue("Porte", "httpPort", "80"));
-
-                    // Controlla se la porta 80 è disponibile prima di avviare Apache
-                    AddLog($"Checking if port {httpPort} is available...");
-
-                    if (!IsPortAvailable(httpPort))
+                    if (!CheckPortAvailableOrWarn(httpPort, "Apache", "web server"))
                     {
-                        string[] arrmsg = {
-                            $"❌ Port {httpPort} is already in use! Cannot start Apache",
-                            $"Please check if another web server is running on port {httpPort}."
-                        };
-                        MessageDialogWindow.Show(this,arrmsg,500,300);
-
-                        AddLog(arrmsg);
                         return;
                     }
 
@@ -683,22 +765,10 @@ namespace ZampGUI3
                 else
                 {
                     int mariadbPort = Convert.ToInt32(configManager.GetValue("Porte", "mariadbPort", "3306"));
-
-                    // Controlla se la porta 80 è disponibile prima di avviare Apache
-                    AddLog($"Checking if port {mariadbPort} is available...");
-
-                    if (!IsPortAvailable(mariadbPort))
+                    if (!CheckPortAvailableOrWarn(mariadbPort, "MariaDB", "database"))
                     {
-                        string[] arrmsg = {
-                            $"❌ Port {mariadbPort} is already in use! Cannot start MariaDB.",
-                            $"Please check if another database is running on port {mariadbPort}."
-                        };
-                        MessageDialogWindow.Show(this, arrmsg, 500, 300);
-                        AddLog(arrmsg);
                         return;
                     }
-
-                    //AddLog($"✅ Port {mariadbPort} is available");
 
                     await StartMariaDBAsync();
                 }
@@ -717,9 +787,24 @@ namespace ZampGUI3
 
             try
             {
+                AddLog("Validating Apache configuration (httpd -t)...");
+                string configError = await PathManager.TestApacheConfigAsync();
+                if (configError != null)
+                {
+                    AddLog($"❌ Apache configuration test failed: {configError}");
+                    MessageDialogWindow.Show(this,
+                        new[] { "Apache configuration test failed (httpd -t):", configError },
+                        550, 300);
+                    return;
+                }
+                AddLog("Apache configuration OK");
+
                 await Task.Run(() =>
                 {
-                    PathManager.StartApache();
+                    Process process = PathManager.StartApache();
+                    apacheProcess = process;
+                    process.EnableRaisingEvents = true;
+                    process.Exited += OnTrackedProcessExited;
                 });
 
                 // Wait a moment for the process to start
@@ -798,9 +883,24 @@ namespace ZampGUI3
 
             try
             {
+                AddLog("Validating MariaDB configuration...");
+                string configError = PathManager.ValidateMariaDbConfig();
+                if (configError != null)
+                {
+                    AddLog($"❌ MariaDB configuration check failed: {configError}");
+                    MessageDialogWindow.Show(this,
+                        new[] { "MariaDB configuration check failed:", configError },
+                        550, 300);
+                    return;
+                }
+                AddLog("MariaDB configuration OK");
+
                 await Task.Run(() =>
                 {
-                    PathManager.StartMariaDB();
+                    Process process = PathManager.StartMariaDB();
+                    mariaDBProcess = process;
+                    process.EnableRaisingEvents = true;
+                    process.Exited += OnTrackedProcessExited;
                 });
 
                 // Wait a moment for the process to start
@@ -870,6 +970,28 @@ namespace ZampGUI3
             {
                 StatusBarText.Text = "Ready";
             }
+        }
+
+        /// <summary>
+        /// Logs the check, and if the port is taken shows a warning dialog explaining that
+        /// <paramref name="serviceName"/> can't start. Returns false when the port is busy.
+        /// </summary>
+        private bool CheckPortAvailableOrWarn(int port, string serviceName, string conflictingKind)
+        {
+            AddLog($"Checking if port {port} is available...");
+
+            if (IsPortAvailable(port))
+            {
+                return true;
+            }
+
+            string[] arrmsg = {
+                $"❌ Port {port} is already in use! Cannot start {serviceName}",
+                $"Please check if another {conflictingKind} is running on port {port}."
+            };
+            MessageDialogWindow.Show(this, arrmsg, 500, 300);
+            AddLog(arrmsg);
+            return false;
         }
 
         private bool IsPortAvailable(int port)

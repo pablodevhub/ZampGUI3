@@ -133,6 +133,33 @@
             <Setter Property="Background" Value="#007ACC"/>
             <Setter Property="Foreground" Value="White"/>
         </Style>
+
+        <Style TargetType="TabControl">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+        </Style>
+
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#E0E0E0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Border" Background="#2D2D30" BorderBrush="#3F3F46"
+                                BorderThickness="1,1,1,0" Margin="0,0,2,0" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Border" Property="Background" Value="#1E1E1E"/>
+                                <Setter TargetName="Border" Property="BorderBrush" Value="#007ACC"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <DockPanel>
@@ -473,18 +500,30 @@
 
                 <!-- Log Section -->
                 <Border Grid.Column="1" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" Padding="10">
-                    <DockPanel>
-                        <Label DockPanel.Dock="Top" Content="Application Log" FontSize="13" FontWeight="Bold" Margin="0,0,0,5"/>
-                        <TextBox x:Name="LogTextBox" 
-                                 Background="#1E1E1E" 
-                                 Foreground="#D4D4D4" 
-                                 BorderThickness="0" 
-                                 IsReadOnly="True" 
-                                 VerticalScrollBarVisibility="Auto"
-                                 TextWrapping="Wrap"
-                                 FontFamily="Consolas"
-                                 FontSize="11"/>
-                    </DockPanel>
+                    <TabControl>
+                        <TabItem Header="Application Log">
+                            <TextBox x:Name="LogTextBox"
+                                     Background="#1E1E1E"
+                                     Foreground="#D4D4D4"
+                                     BorderThickness="0"
+                                     IsReadOnly="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas"
+                                     FontSize="11"/>
+                        </TabItem>
+                        <TabItem Header="Apache Error Log">
+                            <TextBox x:Name="ApacheLogTextBox"
+                                     Background="#1E1E1E"
+                                     Foreground="#D4D4D4"
+                                     BorderThickness="0"
+                                     IsReadOnly="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     TextWrapping="Wrap"
+                                     FontFamily="Consolas"
+                                     FontSize="11"/>
+                        </TabItem>
+                    </TabControl>
                 </Border>
             </Grid>
         </Grid>

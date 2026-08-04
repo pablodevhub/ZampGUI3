@@ -36,6 +36,9 @@ namespace ZampGUI3
         // Constant: backup file prefix (used to identify managed backups)
         private const string BackupPrefix = "bckwp-";
 
+        // MariaDB always listens on the local machine for this setup.
+        private const string DbHost = "127.0.0.1";
+
         // ──────────────────────────────────────────────────────────────
         // Constructor
         // ──────────────────────────────────────────────────────────────
@@ -256,6 +259,18 @@ namespace ZampGUI3
                 : $"https://wordpress.org/wordpress-{version}.zip";
         }
 
+        /// <summary>
+        /// MariaDB user/password/port from config.ini [MariaDB]/[Porte]. These are read-only
+        /// here (root/root by default) - the app has no UI to change them.
+        /// </summary>
+        private (string User, string Password, string Port) GetDbCredentials()
+        {
+            string user = _configManager?.GetValue("MariaDB", "username", "root") ?? "root";
+            string pass = _configManager?.GetValue("MariaDB", "password", "root") ?? "root";
+            string port = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
+            return (user, pass, port);
+        }
+
         // ──────────────────────────────────────────────────────────────
         // ACTION: INSTALL NEW SITE
         // ──────────────────────────────────────────────────────────────
@@ -351,23 +366,14 @@ namespace ZampGUI3
 
                 // Step 6 — Create the database in MariaDB
                 SetBusy($"Creating database 'wp_{siteName}'…");
-                string dbUser = _configManager?.GetValue("MariaDB", "username", "root") ?? "root";
-                string dbPass = _configManager?.GetValue("MariaDB", "password", "root") ?? "root";
-                string dbHost = "localhost";
-                string dbPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
-                string mariadbFolder = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-                string appDir = AppDomain.CurrentDomain.BaseDirectory;
+                var (dbUser, dbPass, dbPort) = GetDbCredentials();
                 string dbName = $"wp_{siteName}";
 
-                string pathBase = PathManager.GetPathBase();
-                string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-                string mariadbexe = Path.Combine(pathBase, "Apps", mariadbFolderName, "bin", "mariadb.exe");
-
                 string createDbArgs =
-                    $"-h localhost --port={dbPort} --protocol=TCP " +
+                    $"-h {DbHost} --port={dbPort} --protocol=TCP " +
                     $"-u {dbUser} -p{dbPass} " +
                     $"-e \"CREATE DATABASE IF NOT EXISTS `{dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"";
-                await RunProcessAsync(mariadbexe, createDbArgs);
+                await RunProcessAsync(PathManager.MariaDbClientExe, createDbArgs);
 
 
                 // Step 7 — Open the browser on the WP installation page
@@ -424,15 +430,8 @@ namespace ZampGUI3
             string backupPath = Path.Combine(_htdocsPath, backupName);
 
             // Read MariaDB credentials from config
-            string dbHost = "127.0.0.1";
-            string dbUser = _configManager?.GetValue("MariaDB", "username", "root") ?? "root";
-            string dbPass = _configManager?.GetValue("MariaDB", "password", "root") ?? "root";
-            string dbPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
-
-            // Locate mysqldump inside the active MariaDB folder
-            // PathManager should expose the MariaDB bin folder; we fall back to a relative path.
-            string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-            string mysqldumpPath = Path.Combine(PathManager.GetPathBase(), "Apps", mariadbFolderName, "bin", "mariadb-dump.exe");
+            var (dbUser, dbPass, dbPort) = GetDbCredentials();
+            string mysqldumpPath = PathManager.MariaDbDumpExe;
 
             BtnSave.IsEnabled = false;
             try
@@ -441,7 +440,7 @@ namespace ZampGUI3
                 string sqlDumpPath = Path.Combine(Path.GetTempPath(), $"{dbName}_{timestamp}.sql");
 
                 // Dump the database to a temporary SQL file
-                await RunMysqldumpAsync(mysqldumpPath, dbHost, dbPort, dbUser, dbPass, dbName, sqlDumpPath);
+                await RunMysqldumpAsync(mysqldumpPath, DbHost, dbPort, dbUser, dbPass, dbName, sqlDumpPath);
 
                 SetBusy("Creating ZIP archive…");
                 await Task.Run(() =>
@@ -513,13 +512,9 @@ namespace ZampGUI3
             }
 
             string backupPath = Path.Combine(_htdocsPath, backupFileName);
-            string dbUser = _configManager?.GetValue("MariaDB", "username", "root") ?? "root";
-            string dbPass = _configManager?.GetValue("MariaDB", "password", "root") ?? "root";
-            string dbHost = "127.0.0.1";
-            string dbPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
-            string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-            string mysqlPath = Path.Combine(PathManager.GetPathBase(), "Apps", mariadbFolderName, "bin", "mariadb.exe");
-            
+            var (dbUser, dbPass, dbPort) = GetDbCredentials();
+            string mysqlPath = PathManager.MariaDbClientExe;
+
 
             BtnRestore.IsEnabled = false;
             try
@@ -570,7 +565,7 @@ namespace ZampGUI3
                     if (!string.IsNullOrEmpty(dbName))
                     {
                         SetBusy($"Restoring database '{dbName}'…");
-                        await RunMysqlRestoreAsync(mysqlPath, dbHost, dbPort, dbUser, dbPass, dbName, sqlFilePath);
+                        await RunMysqlRestoreAsync(mysqlPath, DbHost, dbPort, dbUser, dbPass, dbName, sqlFilePath);
                     }
 
                     if (File.Exists(sqlFilePath)) File.Delete(sqlFilePath);
@@ -620,12 +615,8 @@ namespace ZampGUI3
             string siteFolder = Path.Combine(_htdocsPath, siteName);
             string configPath = Path.Combine(siteFolder, "wp-config.php");
             string dbName = ReadDbNameFromWpConfig(configPath);
-            string dbUser = _configManager?.GetValue("MariaDB", "username", "root") ?? "root";
-            string dbPass = _configManager?.GetValue("MariaDB", "password", "root") ?? "root";
-            string dbHost = "127.0.0.1";
-            string dbPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
-            string mariadbFolderName = _configManager?.GetValue("FolderName", "mariadbFolderName", "mariadb") ?? "mariadb";
-            string mysqlPath = Path.Combine(PathManager.GetPathBase(), "Apps", mariadbFolderName, "bin", "mariadb.exe");
+            var (dbUser, dbPass, dbPort) = GetDbCredentials();
+            string mysqlPath = PathManager.MariaDbClientExe;
 
             BtnDelete.IsEnabled = false;
             try
@@ -634,7 +625,7 @@ namespace ZampGUI3
                 if (!string.IsNullOrEmpty(dbName))
                 {
                     SetBusy($"Dropping database '{dbName}'…");
-                    await DropDatabaseAsync(mysqlPath, dbHost, dbPort, dbUser, dbPass, dbName);
+                    await DropDatabaseAsync(mysqlPath, DbHost, dbPort, dbUser, dbPass, dbName);
                 }
 
                 // Remove the site folder
