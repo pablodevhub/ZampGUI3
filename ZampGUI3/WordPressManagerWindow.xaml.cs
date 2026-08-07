@@ -36,8 +36,12 @@ namespace ZampGUI3
         // Constant: backup file prefix (used to identify managed backups)
         private const string BackupPrefix = "bckwp-";
 
-        // MariaDB always listens on the local machine for this setup.
-        private const string DbHost = "127.0.0.1";
+        /// <summary>
+        /// MariaDB host from config.ini [MariaDB] host, defaulting to 127.0.0.1.
+        /// Read from config rather than hard-coded so that config.ini stays the single
+        /// source of truth shared with phpMyAdmin - see config.inc.php.
+        /// </summary>
+        private readonly string _dbHost;
 
         // ──────────────────────────────────────────────────────────────
         // Constructor
@@ -57,6 +61,11 @@ namespace ZampGUI3
 
             // Read HTTP port from config (default 80)
             _httpPort = _configManager?.GetValue("Porte", "httpPort", "80") ?? "80";
+
+            // Read MariaDB host from config (default 127.0.0.1). GetValue only returns the
+            // default when the key is missing entirely, so an empty value needs its own guard.
+            string host = _configManager?.GetValue("MariaDB", "host", "127.0.0.1") ?? "127.0.0.1";
+            _dbHost = string.IsNullOrWhiteSpace(host) ? "127.0.0.1" : host.Trim();
 
             // Populate the WP version combo from config [Wordpress] wpvers
             LoadWpVersionsCombo();
@@ -281,11 +290,11 @@ namespace ZampGUI3
             string siteName = TxtSiteName.Text.Trim();
             string tablePrefix = TxtTablePrefix.Text.Trim();
 
-            // Add extra WP constants only when uuid in config.ini [ImpostazioniGenerali]
-            // equals "mio". This drives the injection of WP_POST_REVISIONS,
-            // WP_AUTO_UPDATE_CORE and ALLOW_UNFILTERED_UPLOADS into wp-config.php.
-            string uuid = _configManager?.GetValue("ImpostazioniGenerali", "uuid", "") ?? "";
-            bool addExtras = uuid.Equals("mio", StringComparison.OrdinalIgnoreCase);
+            // Extra wp-config.php constants are data, not code: they come from
+            // config.ini [Wordpress] extraConstants. A missing or empty key injects
+            // nothing, so a config.ini that doesn't carry the setting is safe as-is.
+            List<string> extraConstants = ParseExtraConstants(
+                _configManager?.GetValue("Wordpress", "extraConstants", "") ?? "");
 
             // Determine version
             string selectedVersion = CmbWpVersion.SelectedItem?.ToString() ?? "latest";
@@ -360,17 +369,24 @@ namespace ZampGUI3
                 // Step 4 — Generate auth keys and salts locally
                 string salts = await FetchWordPressSaltsAsync();
 
+                var (dbUser, dbPass, dbPort) = GetDbCredentials();
+
+                // WordPress reads the port out of DB_HOST ("host:port"); there is no separate
+                // constant for it. Written unconditionally so the value stays correct no
+                // matter which port MariaDB was configured with.
+                string dbHostForWp = $"{_dbHost}:{dbPort}";
+
                 // Step 5 — Patch wp-config.php
                 SetBusy("Patching wp-config.php…");
-                await Task.Run(() => PatchWpConfig(configFile, siteName, tablePrefix, salts, addExtras));
+                await Task.Run(() => PatchWpConfig(
+                    configFile, siteName, tablePrefix, salts, extraConstants, dbHostForWp, dbUser, dbPass));
 
                 // Step 6 — Create the database in MariaDB
                 SetBusy($"Creating database 'wp_{siteName}'…");
-                var (dbUser, dbPass, dbPort) = GetDbCredentials();
                 string dbName = $"wp_{siteName}";
 
                 string createDbArgs =
-                    $"-h {DbHost} --port={dbPort} --protocol=TCP " +
+                    $"-h {_dbHost} --port={dbPort} --protocol=TCP " +
                     $"-u {dbUser} -p{dbPass} " +
                     $"-e \"CREATE DATABASE IF NOT EXISTS `{dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"";
                 await RunProcessAsync(PathManager.MariaDbClientExe, createDbArgs);
@@ -381,21 +397,72 @@ namespace ZampGUI3
                 string url = $"http://localhost{port}/{siteName}";
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
+                // Spell out what went into wp-config.php rather than leaving it to be
+                // inferred - these constants change how the site behaves.
+                string extrasNote = extraConstants.Count > 0
+                    ? $"\n\nExtra constants written to wp-config.php:\n{string.Join("\n", extraConstants)}"
+                    : "";
+
                 SetReady($"✔ WordPress '{siteName}' installed. Browser opened at {url}");
                 MessageBox.Show(
-                    $"WordPress installed successfully!\n\nURL: {url}\n\nComplete the installation in your browser.",
+                    $"WordPress installed successfully!\n\nURL: {url}\n\nComplete the installation in your browser.{extrasNote}",
                     "Installation Complete", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
+                string? cleanupWarning = CleanUpFailedInstall(siteFolder);
+
                 SetReady("Error during installation.");
-                MessageBox.Show($"Installation failed:\n\n{ex.Message}", "Error",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
+
+                string message = $"Installation failed:\n\n{ex.Message}";
+                if (cleanupWarning != null)
+                    message += $"\n\n{cleanupWarning}";
+
+                MessageBox.Show(message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
             {
                 BtnInstall.IsEnabled = true;
             }
+        }
+
+        /// <summary>
+        /// Removes the half-built site folder (and the extraction scratch folder) left behind
+        /// when an install fails part-way through - for instance when MariaDB is down and the
+        /// CREATE DATABASE step fails after the files have already been extracted.
+        ///
+        /// This is safe because BtnInstall_Click refuses to start at all when the folder
+        /// already exists, so anything sitting there was created by this run. Without the
+        /// cleanup that same pre-flight check would block the user from retrying with the
+        /// same site name until they deleted the folder by hand.
+        ///
+        /// Returns a warning to append to the error dialog if something could not be removed,
+        /// otherwise null.
+        /// </summary>
+        private string? CleanUpFailedInstall(string siteFolder)
+        {
+            string[] leftovers = { siteFolder, Path.Combine(_htdocsPath, "_wp_extract_temp") };
+            List<string> failed = new List<string>();
+
+            foreach (string folder in leftovers)
+            {
+                try
+                {
+                    if (Directory.Exists(folder))
+                        Directory.Delete(folder, recursive: true);
+                }
+                catch
+                {
+                    // Never let a cleanup problem hide the error that actually caused the
+                    // failure - just report which folders are still there.
+                    failed.Add(folder);
+                }
+            }
+
+            if (failed.Count == 0) return null;
+
+            return "These folders could not be removed and must be deleted manually before "
+                 + "retrying with the same site name:\n" + string.Join("\n", failed);
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -434,13 +501,17 @@ namespace ZampGUI3
             string mysqldumpPath = PathManager.MariaDbDumpExe;
 
             BtnSave.IsEnabled = false;
+
+            // Lives in the system temp folder, so it must be cleaned up on every path out
+            // of this method - see the finally block below.
+            string sqlDumpPath = Path.Combine(Path.GetTempPath(), $"{dbName}_{timestamp}.sql");
+
             try
             {
                 SetBusy($"Dumping database '{dbName}'…");
-                string sqlDumpPath = Path.Combine(Path.GetTempPath(), $"{dbName}_{timestamp}.sql");
 
                 // Dump the database to a temporary SQL file
-                await RunMysqldumpAsync(mysqldumpPath, DbHost, dbPort, dbUser, dbPass, dbName, sqlDumpPath);
+                await RunMysqldumpAsync(mysqldumpPath, _dbHost, dbPort, dbUser, dbPass, dbName, sqlDumpPath);
 
                 SetBusy("Creating ZIP archive…");
                 await Task.Run(() =>
@@ -453,9 +524,6 @@ namespace ZampGUI3
                     // Add the SQL dump at the root of the archive
                     archive.CreateEntryFromFile(sqlDumpPath, Path.GetFileName(sqlDumpPath));
                 });
-
-                // Clean up temp SQL file
-                if (File.Exists(sqlDumpPath)) File.Delete(sqlDumpPath);
 
                 SetReady($"✔ Backup saved: {backupName}");
                 MessageBox.Show($"Backup created successfully:\n{backupName}", "Backup Complete",
@@ -472,7 +540,27 @@ namespace ZampGUI3
             }
             finally
             {
+                DeleteTempFile(sqlDumpPath);
                 BtnSave.IsEnabled = true;
+            }
+        }
+
+        /// <summary>
+        /// Removes a scratch file from the system temp folder. ZampGUI is meant to be fully
+        /// portable, so the SQL dumps it parks outside the installation folder must never
+        /// outlive the operation that created them - not even when that operation failed.
+        /// </summary>
+        private static void DeleteTempFile(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch
+            {
+                // A leftover temp file is not worth masking the real error with.
             }
         }
 
@@ -517,42 +605,73 @@ namespace ZampGUI3
 
 
             BtnRestore.IsEnabled = false;
+
+            // Lives in the system temp folder, so it must be cleaned up on every path out
+            // of this method - see the finally block below.
+            string? sqlFilePath = null;
+
             try
             {
                 SetBusy("Extracting backup ZIP…");
-                string? sqlFilePath = null;
 
                 await Task.Run(() =>
                 {
-                    // Remove existing site folder
-                    if (Directory.Exists(siteFolder))
-                        Directory.Delete(siteFolder, recursive: true);
-
                     string tempExtract = Path.Combine(_htdocsPath, "_restore_temp");
                     if (Directory.Exists(tempExtract))
                         Directory.Delete(tempExtract, recursive: true);
 
+                    // Extract and validate BEFORE touching the installed site. Deleting it
+                    // first would mean a corrupt or unexpected archive destroys a working
+                    // installation with nothing left to restore from.
                     ZipFile.ExtractToDirectory(backupPath, tempExtract);
 
-                    // Move the site folder back
-                    string extractedSite = Path.Combine(tempExtract, siteName);
-                    if (Directory.Exists(extractedSite))
-                        Directory.Move(extractedSite, siteFolder);
-
-                    // Find the SQL dump in the archive root
-                    sqlFilePath = Directory
-                        .GetFiles(tempExtract, "*.sql")
-                        .FirstOrDefault();
-
-                    // Move SQL dump out of temp before deleting temp
-                    if (sqlFilePath != null)
+                    try
                     {
-                        string dest = Path.Combine(Path.GetTempPath(), Path.GetFileName(sqlFilePath));
-                        File.Move(sqlFilePath, dest, overwrite: true);
-                        sqlFilePath = dest;
-                    }
+                        string extractedSite = Path.Combine(tempExtract, siteName);
+                        if (!Directory.Exists(extractedSite))
+                        {
+                            throw new Exception(
+                                $"The backup does not contain a '{siteName}' folder. Nothing was changed.");
+                        }
 
-                    Directory.Delete(tempExtract, recursive: true);
+                        // Take the SQL dump out of the extract folder before the swap.
+                        string? extractedSql = Directory.GetFiles(tempExtract, "*.sql").FirstOrDefault();
+                        if (extractedSql != null)
+                        {
+                            sqlFilePath = Path.Combine(Path.GetTempPath(), Path.GetFileName(extractedSql));
+                            File.Move(extractedSql, sqlFilePath, overwrite: true);
+                        }
+
+                        // Swap: park the current site aside, move the restored one in, and
+                        // only then throw the old copy away. If the move fails, put the
+                        // original back rather than leaving the user with no site at all.
+                        string parkedOld = Path.Combine(
+                            _htdocsPath, $"_restore_old_{siteName}_{DateTime.Now:yyyyMMdd_HHmmss}");
+
+                        bool parked = false;
+                        if (Directory.Exists(siteFolder))
+                        {
+                            Directory.Move(siteFolder, parkedOld);
+                            parked = true;
+                        }
+
+                        try
+                        {
+                            Directory.Move(extractedSite, siteFolder);
+                        }
+                        catch
+                        {
+                            if (parked) Directory.Move(parkedOld, siteFolder);
+                            throw;
+                        }
+
+                        if (parked) Directory.Delete(parkedOld, recursive: true);
+                    }
+                    finally
+                    {
+                        if (Directory.Exists(tempExtract))
+                            Directory.Delete(tempExtract, recursive: true);
+                    }
                 });
 
                 // Restore the database
@@ -565,10 +684,8 @@ namespace ZampGUI3
                     if (!string.IsNullOrEmpty(dbName))
                     {
                         SetBusy($"Restoring database '{dbName}'…");
-                        await RunMysqlRestoreAsync(mysqlPath, DbHost, dbPort, dbUser, dbPass, dbName, sqlFilePath);
+                        await RunMysqlRestoreAsync(mysqlPath, _dbHost, dbPort, dbUser, dbPass, dbName, sqlFilePath);
                     }
-
-                    if (File.Exists(sqlFilePath)) File.Delete(sqlFilePath);
                 }
 
                 SetReady($"✔ Site '{siteName}' restored successfully.");
@@ -585,6 +702,7 @@ namespace ZampGUI3
             }
             finally
             {
+                DeleteTempFile(sqlFilePath);
                 BtnRestore.IsEnabled = true;
             }
         }
@@ -625,7 +743,7 @@ namespace ZampGUI3
                 if (!string.IsNullOrEmpty(dbName))
                 {
                     SetBusy($"Dropping database '{dbName}'…");
-                    await DropDatabaseAsync(mysqlPath, DbHost, dbPort, dbUser, dbPass, dbName);
+                    await DropDatabaseAsync(mysqlPath, _dbHost, dbPort, dbUser, dbPass, dbName);
                 }
 
                 // Remove the site folder
@@ -661,8 +779,8 @@ namespace ZampGUI3
         /// <summary>
         /// Applies all required substitutions to the wp-config.php file:
         ///  - DB_NAME   → wp_{siteName}
-        ///  - DB_USER   → root
-        ///  - DB_PASSWORD → root
+        ///  - DB_HOST   → host:port from config.ini
+        ///  - DB_USER / DB_PASSWORD → credentials from config.ini
         ///  - Auth keys/salts block → freshly downloaded salts
         ///  - $table_prefix → value from the form
         ///  - Optional extra constants after WP_DEBUG
@@ -672,7 +790,10 @@ namespace ZampGUI3
             string siteName,
             string tablePrefix,
             string salts,
-            bool addExtraConstants)
+            IReadOnlyList<string> extraConstants,
+            string dbHost,
+            string dbUser,
+            string dbPassword)
         {
             string content = File.ReadAllText(configPath, Encoding.UTF8);
 
@@ -682,17 +803,25 @@ namespace ZampGUI3
                 @"define\(\s*'DB_NAME',\s*'[^']*'\s*\);",
                 $"define( 'DB_NAME', 'wp_{siteName}' );");
 
-            // 2. DB_USER
+            // 2. DB_USER - from config.ini, not hard-coded, so it can't drift away from the
+            // credentials actually used to create the database.
             content = Regex.Replace(
                 content,
                 @"define\(\s*'DB_USER',\s*'[^']*'\s*\);",
-                "define( 'DB_USER', 'root' );");
+                PhpDefine("DB_USER", dbUser));
 
             // 3. DB_PASSWORD
             content = Regex.Replace(
                 content,
                 @"define\(\s*'DB_PASSWORD',\s*'[^']*'\s*\);",
-                "define( 'DB_PASSWORD', 'root' );");
+                PhpDefine("DB_PASSWORD", dbPassword));
+
+            // 3b. DB_HOST - the sample ships "localhost", which pins WordPress to the default
+            // 3306 and breaks the site whenever MariaDB runs on another port.
+            content = Regex.Replace(
+                content,
+                @"define\(\s*'DB_HOST',\s*'[^']*'\s*\);",
+                PhpDefine("DB_HOST", dbHost));
 
             // 4. Replace the entire salts block with freshly fetched salts
             content = Regex.Replace(
@@ -708,20 +837,87 @@ namespace ZampGUI3
                 $"$table_prefix = '{tablePrefix}';");
 
             // 6. Optional extra constants after WP_DEBUG
-            if (addExtraConstants)
+            if (extraConstants.Count > 0)
             {
-                string extraConstants =
-                    "\r\ndefine( 'WP_POST_REVISIONS', 5 );\r\n" +
-                    "define( 'WP_AUTO_UPDATE_CORE', false );\r\n" +
-                    "define( 'ALLOW_UNFILTERED_UPLOADS', true );";
+                // These lines carry values that came from config.ini, so any "$" in them
+                // has to be escaped - in a replacement string "$1" and friends would
+                // otherwise be expanded as capture group references.
+                string block = ("\r\n" + string.Join("\r\n", extraConstants)).Replace("$", "$$");
 
                 content = Regex.Replace(
                     content,
                     @"(define\(\s*'WP_DEBUG',\s*false\s*\);)",
-                    "$1" + extraConstants);
+                    "$1" + block);
             }
 
             File.WriteAllText(configPath, content, Encoding.UTF8);
+        }
+
+        /// <summary>
+        /// Turns the [Wordpress] extraConstants setting into wp-config.php define() lines.
+        ///
+        /// Format: NAME=value pairs separated by "|", for example
+        ///   extraConstants=WP_POST_REVISIONS=5|WP_AUTO_UPDATE_CORE=false
+        ///
+        /// A missing or empty key yields an empty list and nothing gets injected. That is
+        /// the point: a package ships safe by construction instead of relying on someone
+        /// remembering to change a value before zipping it.
+        ///
+        /// Entries without a "=", or whose name isn't a valid PHP constant identifier,
+        /// are skipped rather than written out as broken PHP.
+        /// </summary>
+        private static List<string> ParseExtraConstants(string raw)
+        {
+            var defines = new List<string>();
+
+            if (string.IsNullOrWhiteSpace(raw)) return defines;
+
+            Regex validName = new Regex(@"^[A-Za-z_][A-Za-z0-9_]*$");
+
+            foreach (string entry in raw.Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                int separator = entry.IndexOf('=');
+                if (separator <= 0) continue;
+
+                string name = entry.Substring(0, separator).Trim();
+                string value = entry.Substring(separator + 1).Trim();
+
+                if (!validName.IsMatch(name)) continue;
+
+                defines.Add($"define( '{name}', {ToPhpLiteral(value)} );");
+            }
+
+            return defines;
+        }
+
+        /// <summary>
+        /// Builds a define() line meant to be used as a Regex.Replace replacement string.
+        /// The value comes from config.ini, so quotes and backslashes are escaped for PHP,
+        /// and "$" is doubled - in a replacement string "$1" would otherwise be expanded as
+        /// a capture group reference.
+        /// </summary>
+        private static string PhpDefine(string name, string value)
+        {
+            string escaped = value.Replace("\\", "\\\\").Replace("'", "\\'");
+            return $"define( '{name}', '{escaped}' );".Replace("$", "$$");
+        }
+
+        /// <summary>
+        /// Renders an ini value as a PHP literal: true/false/null and plain integers go in
+        /// bare, everything else becomes a single-quoted string.
+        /// </summary>
+        private static string ToPhpLiteral(string value)
+        {
+            if (value.Equals("true", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("false", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("null", StringComparison.OrdinalIgnoreCase))
+            {
+                return value.ToLowerInvariant();
+            }
+
+            if (long.TryParse(value, out _)) return value;
+
+            return "'" + value.Replace("\\", "\\\\").Replace("'", "\\'") + "'";
         }
 
         // ──────────────────────────────────────────────────────────────

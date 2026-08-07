@@ -585,13 +585,16 @@ namespace ZampGUI3
         }
 
         /// <summary>
-        /// Reads whatever has been appended to Apache's error.log since the last tick and
+        /// Reads whatever has been appended to Apache's error log since the last tick and
         /// shows it in the "Apache Error Log" tab. Uses FileShare.ReadWrite so it can read
         /// the file while Apache still has it open for writing.
+        ///
+        /// The file name comes from httpd.conf's `ErrorLog "logs/error_log"` - note the
+        /// underscore, not "error.log".
         /// </summary>
         private void ApacheLogTailTimer_Tick(object sender, EventArgs e)
         {
-            string logPath = Path.Combine(PathManager.ApacheFolder, "logs", "error.log");
+            string logPath = Path.Combine(PathManager.ApacheFolder, "logs", "error_log");
 
             try
             {
@@ -728,7 +731,7 @@ namespace ZampGUI3
                 }
                 else
                 {
-                    int httpPort = Convert.ToInt32(configManager.GetValue("Porte", "httpPort", "80"));
+                    int httpPort = GetConfiguredPort("httpPort", 80);
                     if (!CheckPortAvailableOrWarn(httpPort, "Apache", "web server"))
                     {
                         return;
@@ -764,7 +767,7 @@ namespace ZampGUI3
                 }
                 else
                 {
-                    int mariadbPort = Convert.ToInt32(configManager.GetValue("Porte", "mariadbPort", "3306"));
+                    int mariadbPort = GetConfiguredPort("mariadbPort", 3306);
                     if (!CheckPortAvailableOrWarn(mariadbPort, "MariaDB", "database"))
                     {
                         return;
@@ -895,6 +898,14 @@ namespace ZampGUI3
                 }
                 AddLog("MariaDB configuration OK");
 
+                // mariadbd takes no arguments, so the configured port has to be written into
+                // my.ini before starting, otherwise Options' "MariaDB Port" would do nothing.
+                string portChange = PathManager.SyncMariaDbPort();
+                if (portChange != null)
+                {
+                    AddLog(portChange);
+                }
+
                 await Task.Run(() =>
                 {
                     Process process = PathManager.StartMariaDB();
@@ -970,6 +981,25 @@ namespace ZampGUI3
             {
                 StatusBarText.Text = "Ready";
             }
+        }
+
+        /// <summary>
+        /// Reads a port from the [Porte] section, falling back to <paramref name="fallback"/>
+        /// when the stored value isn't a usable port number. config.ini can be edited by hand,
+        /// so parsing it outright would throw before the user ever gets a chance to fix it
+        /// in Options.
+        /// </summary>
+        private int GetConfiguredPort(string key, int fallback)
+        {
+            string raw = configManager.GetValue("Porte", key, fallback.ToString());
+
+            if (int.TryParse(raw?.Trim(), out int port) && port >= 1 && port <= 65535)
+            {
+                return port;
+            }
+
+            AddLog($"Warning: invalid value '{raw}' for [Porte] {key} in config.ini - using {fallback}");
+            return fallback;
         }
 
         /// <summary>
@@ -1120,6 +1150,10 @@ namespace ZampGUI3
             var virtualHosts = new List<VirtualHostInfo>();
             var content = File.ReadAllText(filePath);
 
+            // The vhosts listen on ${HTTP_PORT}, so the links we build must carry the same
+            // port the rest of the app uses (see the localhost links in MenuItemClick).
+            string httpPort = configManager.GetValue("Porte", "httpPort", "80");
+
             // Pattern per trovare ServerName dentro blocchi VirtualHost
             // Cerca anche eventuali commenti dopo ServerName con
             // #NAME: mia voce | QUERY: 
@@ -1178,13 +1212,16 @@ namespace ZampGUI3
                         {
                             foreach(var coppia in queryString)
                             {
-                                virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = coppia.Value, NameMenuItem = coppia.Key});
+                                virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = coppia.Value, NameMenuItem = coppia.Key, HttpPort = httpPort});
                             }
                         }
                         else
                         {
-                            virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = null});
-                        }   
+                            // Without a "#NAME: ... | QUERY: ..." comment there is no label to
+                            // show, so fall back to the ServerName - otherwise the menu item
+                            // would render as an empty (but clickable) row.
+                            virtualHosts.Add(new VirtualHostInfo{ ServerName = serverName, QueryString = null, NameMenuItem = serverName, HttpPort = httpPort});
+                        }
                     }
                 }
             }
@@ -1234,8 +1271,14 @@ namespace ZampGUI3
         public string ServerName { get; set; }
         public string QueryString { get; set; }
 
+        /// <summary>Configured HTTP port ([Porte] httpPort). "80" is left out of the URL.</summary>
+        public string HttpPort { get; set; } = "80";
+
+        private string PortSuffix =>
+            string.IsNullOrWhiteSpace(HttpPort) || HttpPort == "80" ? "" : $":{HttpPort}";
+
         public string FullUrl => string.IsNullOrEmpty(QueryString)
-            ? $"http://{ServerName}"
-            : $"http://{ServerName}{QueryString}";
+            ? $"http://{ServerName}{PortSuffix}"
+            : $"http://{ServerName}{PortSuffix}{QueryString}";
     }
 }

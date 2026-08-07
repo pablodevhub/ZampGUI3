@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 
@@ -319,6 +320,71 @@ namespace ZampGUI3
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// mariadbd is started without any command line arguments, so my.ini is the only
+        /// place the configured port ([Porte] mariadbPort) can come from. Without this the
+        /// port in Options would be ignored and MariaDB would always listen on 3306 while
+        /// the WordPress tools tried to connect somewhere else.
+        ///
+        /// Returns a description of what was changed, or null if my.ini was already correct.
+        /// </summary>
+        public static string SyncMariaDbPort()
+        {
+            string configuredPort = _configManager?.GetValue("Porte", "mariadbPort", "3306") ?? "3306";
+
+            if (!int.TryParse(configuredPort, out int port) || port < 1 || port > 65535)
+            {
+                throw new Exception($"Invalid MariaDB port in config.ini: '{configuredPort}'");
+            }
+
+            if (!File.Exists(MariaDbIni))
+            {
+                throw new FileNotFoundException($"MariaDB config file not found: {MariaDbIni}");
+            }
+
+            List<string> lines = new List<string>(File.ReadAllLines(MariaDbIni));
+            string desired = $"port={port}";
+
+            int mysqldIndex = lines.FindIndex(
+                line => line.Trim().Equals("[mysqld]", StringComparison.OrdinalIgnoreCase));
+
+            if (mysqldIndex < 0)
+            {
+                // No [mysqld] section at all - create one at the top of the file.
+                lines.Insert(0, "[mysqld]");
+                lines.Insert(1, desired);
+                File.WriteAllLines(MariaDbIni, lines);
+                return $"my.ini: added a [mysqld] section with '{desired}'";
+            }
+
+            // Only look inside [mysqld]; stop as soon as the next section header shows up.
+            // "port\s*=" rather than StartsWith("port") so keys like "port_open_timeout"
+            // aren't mistaken for the port setting.
+            Regex portSetting = new Regex(@"^\s*port\s*=", RegexOptions.IgnoreCase);
+
+            for (int i = mysqldIndex + 1; i < lines.Count; i++)
+            {
+                string trimmed = lines[i].TrimStart();
+
+                if (trimmed.StartsWith("[")) break;
+                if (trimmed.StartsWith("#") || trimmed.StartsWith(";")) continue;
+
+                if (portSetting.IsMatch(lines[i]))
+                {
+                    if (lines[i].Trim() == desired) return null;
+
+                    string previous = lines[i].Trim();
+                    lines[i] = desired;
+                    File.WriteAllLines(MariaDbIni, lines);
+                    return $"my.ini: '{previous}' -> '{desired}'";
+                }
+            }
+
+            lines.Insert(mysqldIndex + 1, desired);
+            File.WriteAllLines(MariaDbIni, lines);
+            return $"my.ini: added '{desired}' to the [mysqld] section";
         }
 
         public static Process StartApache()

@@ -64,12 +64,43 @@ namespace ZampGUI3
             e.Handled = regex.IsMatch(e.Text);
         }
 
+        /// <summary>
+        /// PreviewTextInput only filters typed characters - pasted text and out-of-range
+        /// numbers still get through - so the ports are validated properly here on save.
+        /// Without this an invalid value reaches config.ini and blows up later, when
+        /// MainWindow parses it to start Apache/MariaDB.
+        /// </summary>
+        private static bool IsValidPort(string text)
+        {
+            return int.TryParse(text?.Trim(), out int port) && port >= 1 && port <= 65535;
+        }
+
         private void BtnSave_Click(object sender, RoutedEventArgs e)
         {
             // Validate ports
             if (string.IsNullOrWhiteSpace(TxtHttpPort.Text) || string.IsNullOrWhiteSpace(TxtMariadbPort.Text))
             {
                 MessageBox.Show("Ports cannot be empty.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (!IsValidPort(TxtHttpPort.Text))
+            {
+                MessageBox.Show("HTTP Port must be a number between 1 and 65535.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                TxtHttpPort.Focus();
+                return;
+            }
+
+            if (!IsValidPort(TxtMariadbPort.Text))
+            {
+                MessageBox.Show("MariaDB Port must be a number between 1 and 65535.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
+                TxtMariadbPort.Focus();
+                return;
+            }
+
+            if (TxtHttpPort.Text.Trim() == TxtMariadbPort.Text.Trim())
+            {
+                MessageBox.Show("HTTP and MariaDB cannot share the same port.", "Validation Error", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
@@ -80,8 +111,8 @@ namespace ZampGUI3
             }
 
             // Save settings
-            configManager.SetValue("Porte", "httpPort", TxtHttpPort.Text);
-            configManager.SetValue("Porte", "mariadbPort", TxtMariadbPort.Text);
+            configManager.SetValue("Porte", "httpPort", TxtHttpPort.Text.Trim());
+            configManager.SetValue("Porte", "mariadbPort", TxtMariadbPort.Text.Trim());
             configManager.SetValue("ImpostazioniGenerali", "editor", TxtEditorPath.Text);
             configManager.SetValue("FolderName", "currentvers", CmbApachePhpVersion.SelectedItem.ToString());
             configManager.SetValue("ImpostazioniGenerali", "checkLastVersionApp", ChkCheckUpdate.IsChecked == true ? "true" : "false");
