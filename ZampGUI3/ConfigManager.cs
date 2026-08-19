@@ -26,7 +26,16 @@ namespace ZampGUI3
 
         public ConfigManager()
         {
+#if DEBUG
+            // In Debug da Visual Studio l'eseguibile gira da bin\Debug\..., ma programmi esterni
+            // lanciati dalla cartella di deploy reale (phpMyAdmin in Apps\web\pma\config.inc.php,
+            // che legge le credenziali/porta MariaDB direttamente da li) si aspettano sempre il
+            // config.ini della cartella di deploy. Usarne uno diverso da quello letto da questi
+            // programmi disallineerebbe le porte appena salvate dalle Opzioni.
+            string exePath = @"C:\Users\pablo\Desktop\varie\portable\rolling_zampv3\ZampGUI_3.0.7_mio\Apps\ZampGUI3";
+#else
             string exePath = AppDomain.CurrentDomain.BaseDirectory;
+#endif
             ConfigFilePath = Path.Combine(exePath, "config.ini");
 
             if (!File.Exists(ConfigFilePath))

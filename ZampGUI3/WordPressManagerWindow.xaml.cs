@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -10,13 +10,16 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
+using Microsoft.Win32;
 
 namespace ZampGUI3
 {
     /// <summary>
     /// Unified WordPress manager window.
-    /// Handles: New Site | Save/Backup | Restore | Delete
-    /// Opened from MainWindow.MenuItemClick() for all four WP menu items.
+    /// Top: create a new instance. Bottom: installed instances, each with its own
+    /// save/browse/delete actions, plus a Restore link that picks a backup ZIP to restore.
+    /// Opened from the "Wordpress" menu item in MainWindow.
     /// </summary>
     public partial class WordPressManagerWindow : Window
     {
@@ -56,6 +59,13 @@ namespace ZampGUI3
         {
             InitializeComponent();
 
+            // Apply dark title bar
+            this.SourceInitialized += (s, e) =>
+            {
+                var helper = new WindowInteropHelper(this);
+                App.UseImmersiveDarkMode(helper.Handle, true);
+            };
+
             _htdocsPath = htdocsPath;
             _configManager = configManager;
 
@@ -69,88 +79,15 @@ namespace ZampGUI3
 
             // Populate the WP version combo from config [Wordpress] wpvers
             LoadWpVersionsCombo();
-        }
 
-        // ──────────────────────────────────────────────────────────────
-        // Public entry point: open directly on a specific tab
-        // ──────────────────────────────────────────────────────────────
-
-        /// <summary>
-        /// Call this after creating the window to jump to a specific tab.
-        /// Valid values: "new" | "save" | "restore" | "delete"
-        /// </summary>
-        public void OpenOnTab(string tab)
-        {
-            switch (tab.ToLower())
-            {
-                case "save": ShowTab("save"); break;
-                case "restore": ShowTab("restore"); break;
-                case "delete": ShowTab("delete"); break;
-                default: ShowTab("new"); break;
-            }
-        }
-
-        // ──────────────────────────────────────────────────────────────
-        // TAB switching
-        // ──────────────────────────────────────────────────────────────
-
-        private void BtnTabNew_Click(object sender, RoutedEventArgs e) => ShowTab("new");
-        private void BtnTabSave_Click(object sender, RoutedEventArgs e) => ShowTab("save");
-        private void BtnTabRestore_Click(object sender, RoutedEventArgs e) => ShowTab("restore");
-        private void BtnTabDelete_Click(object sender, RoutedEventArgs e) => ShowTab("delete");
-
-        /// <summary>
-        /// Shows the requested panel and updates tab button styles.
-        /// Also refreshes list data whenever a list-based tab is selected.
-        /// </summary>
-        private void ShowTab(string tab)
-        {
-            // Hide all panels
-            PanelNew.Visibility = Visibility.Collapsed;
-            PanelSave.Visibility = Visibility.Collapsed;
-            PanelRestore.Visibility = Visibility.Collapsed;
-            PanelDelete.Visibility = Visibility.Collapsed;
-
-            // Reset all tab buttons to inactive style
-            var inactive = (Style)FindResource("TabButtonStyle");
-            var active = (Style)FindResource("TabButtonActiveStyle");
-            BtnTabNew.Style = inactive;
-            BtnTabSave.Style = inactive;
-            BtnTabRestore.Style = inactive;
-            BtnTabDelete.Style = inactive;
-
-            // Activate the selected panel & button
-            switch (tab)
-            {
-                case "save":
-                    PanelSave.Visibility = Visibility.Visible;
-                    BtnTabSave.Style = active;
-                    LoadInstalledSites(LstSitesToSave);
-                    break;
-
-                case "restore":
-                    PanelRestore.Visibility = Visibility.Visible;
-                    BtnTabRestore.Style = active;
-                    LoadBackupZips(LstBackupsToRestore);
-                    break;
-
-                case "delete":
-                    PanelDelete.Visibility = Visibility.Visible;
-                    BtnTabDelete.Style = active;
-                    LoadInstalledSites(LstSitesToDelete);
-                    break;
-
-                default: // "new"
-                    PanelNew.Visibility = Visibility.Visible;
-                    BtnTabNew.Style = active;
-                    break;
-            }
-
+            RefreshSiteList();
             SetStatus("Ready.");
+
+            Loaded += (s, e) => TxtSiteName.Focus();
         }
 
         // ──────────────────────────────────────────────────────────────
-        // Helpers: discover installed sites / backup zips
+        // Helpers: discover installed sites, and (re)populate the list
         // ──────────────────────────────────────────────────────────────
 
         /// <summary>
@@ -165,41 +102,19 @@ namespace ZampGUI3
             return Directory
                 .GetDirectories(_htdocsPath)
                 .Where(dir => File.Exists(Path.Combine(dir, "wp-config.php")))
-                .Select(dir => Path.GetFileName(dir)!);
+                .Select(dir => Path.GetFileName(dir)!)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase);
         }
 
-        /// <summary>
-        /// Returns every ZIP file in htdocs whose name starts with the backup prefix.
-        /// Format: bckwp-{sitename}-{timestamp}.zip
-        /// </summary>
-        private IEnumerable<string> GetBackupZips()
+        /// <summary>Repopulates the installed-instances list, showing a placeholder when empty.</summary>
+        private void RefreshSiteList()
         {
-            if (!Directory.Exists(_htdocsPath))
-                return Enumerable.Empty<string>();
+            ItemsSites.ItemsSource = null;
 
-            return Directory
-                .GetFiles(_htdocsPath, $"{BackupPrefix}*.zip")
-                .Select(f => Path.GetFileName(f)!);
-        }
+            var sites = GetInstalledWpSites().ToList();
+            ItemsSites.ItemsSource = sites;
 
-        private void LoadInstalledSites(ListBox listBox)
-        {
-            listBox.Items.Clear();
-            foreach (var site in GetInstalledWpSites())
-                listBox.Items.Add(site);
-
-            if (listBox.Items.Count == 0)
-                listBox.Items.Add("(no WordPress sites found)");
-        }
-
-        private void LoadBackupZips(ListBox listBox)
-        {
-            listBox.Items.Clear();
-            foreach (var zip in GetBackupZips())
-                listBox.Items.Add(zip);
-
-            if (listBox.Items.Count == 0)
-                listBox.Items.Add("(no backups found)");
+            TxtNoSites.Visibility = sites.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         // ──────────────────────────────────────────────────────────────
@@ -393,8 +308,7 @@ namespace ZampGUI3
 
 
                 // Step 7 — Open the browser on the WP installation page
-                string port = _httpPort == "80" ? string.Empty : $":{_httpPort}";
-                string url = $"http://localhost{port}/{siteName}";
+                string url = BuildSiteUrl(siteName);
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
                 // Spell out what went into wp-config.php rather than leaving it to be
@@ -404,6 +318,7 @@ namespace ZampGUI3
                     : "";
 
                 SetReady($"✔ WordPress '{siteName}' installed. Browser opened at {url}");
+                RefreshSiteList();
                 MessageBox.Show(
                     $"WordPress installed successfully!\n\nURL: {url}\n\nComplete the installation in your browser.{extrasNote}",
                     "Installation Complete", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -424,6 +339,34 @@ namespace ZampGUI3
             {
                 BtnInstall.IsEnabled = true;
             }
+        }
+
+        /// <summary>
+        /// Opens the containing folder in Windows Explorer with the given file pre-selected,
+        /// so the user immediately sees the backup ZIP that was just created.
+        /// </summary>
+        private static void OpenFolderAndSelectFile(string filePath)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "explorer.exe",
+                    Arguments = $"/select,\"{filePath}\"",
+                    UseShellExecute = true
+                });
+            }
+            catch
+            {
+                // Not worth failing the backup over - the ZIP was already created successfully.
+            }
+        }
+
+        /// <summary>Builds the localhost URL (with the configured HTTP port, if not 80) for a site.</summary>
+        private string BuildSiteUrl(string siteName)
+        {
+            string port = _httpPort == "80" ? string.Empty : $":{_httpPort}";
+            return $"http://localhost{port}/{siteName}";
         }
 
         /// <summary>
@@ -466,19 +409,38 @@ namespace ZampGUI3
         }
 
         // ──────────────────────────────────────────────────────────────
-        // ACTION: SAVE / BACKUP
+        // ACTION: BROWSE (row icon)
         // ──────────────────────────────────────────────────────────────
 
-        private async void BtnSave_Click(object sender, RoutedEventArgs e)
+        private void BtnRowBrowse_Click(object sender, RoutedEventArgs e)
         {
-            string? siteName = LstSitesToSave.SelectedItem?.ToString();
-            if (string.IsNullOrEmpty(siteName) || siteName.StartsWith("("))
-            {
-                MessageBox.Show("Please select a site to back up.", "No Selection",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+            string siteName = (string)((Button)sender).Tag;
+            string url = BuildSiteUrl(siteName);
 
+            try
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                SetReady($"Opened '{siteName}' at {url}");
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not open the site in the browser:\n\n{ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // ──────────────────────────────────────────────────────────────
+        // ACTION: SAVE / BACKUP (row icon)
+        // ──────────────────────────────────────────────────────────────
+
+        private async void BtnRowSave_Click(object sender, RoutedEventArgs e)
+        {
+            string siteName = (string)((Button)sender).Tag;
+            await BackupSiteAsync(siteName);
+        }
+
+        private async Task BackupSiteAsync(string siteName)
+        {
             string siteFolder = Path.Combine(_htdocsPath, siteName);
 
             // Read DB name from wp-config.php  (DB_NAME constant)
@@ -500,7 +462,7 @@ namespace ZampGUI3
             var (dbUser, dbPass, dbPort) = GetDbCredentials();
             string mysqldumpPath = PathManager.MariaDbDumpExe;
 
-            BtnSave.IsEnabled = false;
+            ItemsSites.IsEnabled = false;
 
             // Lives in the system temp folder, so it must be cleaned up on every path out
             // of this method - see the finally block below.
@@ -526,11 +488,9 @@ namespace ZampGUI3
                 });
 
                 SetReady($"✔ Backup saved: {backupName}");
+                OpenFolderAndSelectFile(backupPath);
                 MessageBox.Show($"Backup created successfully:\n{backupName}", "Backup Complete",
                     MessageBoxButton.OK, MessageBoxImage.Information);
-
-                // Refresh the list
-                LoadInstalledSites(LstSitesToSave);
             }
             catch (Exception ex)
             {
@@ -541,7 +501,7 @@ namespace ZampGUI3
             finally
             {
                 DeleteTempFile(sqlDumpPath);
-                BtnSave.IsEnabled = true;
+                ItemsSites.IsEnabled = true;
             }
         }
 
@@ -565,24 +525,35 @@ namespace ZampGUI3
         }
 
         // ──────────────────────────────────────────────────────────────
-        // ACTION: RESTORE
+        // ACTION: RESTORE (link above the list)
         // ──────────────────────────────────────────────────────────────
 
-        private async void BtnRestore_Click(object sender, RoutedEventArgs e)
+        private async void BtnRestoreLink_Click(object sender, RoutedEventArgs e)
         {
-            string? backupFileName = LstBackupsToRestore.SelectedItem?.ToString();
-            if (string.IsNullOrEmpty(backupFileName) || backupFileName.StartsWith("("))
+            var dialog = new OpenFileDialog
             {
-                MessageBox.Show("Please select a backup ZIP to restore.", "No Selection",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+                Title = "Select a WordPress Backup to Restore",
+                InitialDirectory = Directory.Exists(_htdocsPath) ? _htdocsPath : null,
+                Filter = "WordPress Backup (bckwp-*.zip)|bckwp-*.zip|All ZIP files (*.zip)|*.zip",
+                CheckFileExists = true
+            };
+
+            if (dialog.ShowDialog() != true) return;
+
+            await RestoreFromBackupAsync(dialog.FileName);
+        }
+
+        private async Task RestoreFromBackupAsync(string backupPath)
+        {
+            string backupFileName = Path.GetFileName(backupPath);
 
             // Parse site name from backup file name: bckwp-{sitename}-{timestamp}.zip
             string siteName = ParseSiteNameFromBackup(backupFileName);
             if (string.IsNullOrEmpty(siteName))
             {
-                MessageBox.Show("Cannot determine site name from backup file name.",
+                MessageBox.Show(
+                    "Cannot determine the site name from this backup file name.\n" +
+                    "Expected format: bckwp-{sitename}-{timestamp}.zip",
                     "Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -599,12 +570,10 @@ namespace ZampGUI3
                 if (result != MessageBoxResult.Yes) return;
             }
 
-            string backupPath = Path.Combine(_htdocsPath, backupFileName);
             var (dbUser, dbPass, dbPort) = GetDbCredentials();
             string mysqlPath = PathManager.MariaDbClientExe;
 
-
-            BtnRestore.IsEnabled = false;
+            ItemsSites.IsEnabled = false;
 
             // Lives in the system temp folder, so it must be cleaned up on every path out
             // of this method - see the finally block below.
@@ -689,10 +658,9 @@ namespace ZampGUI3
                 }
 
                 SetReady($"✔ Site '{siteName}' restored successfully.");
+                RefreshSiteList();
                 MessageBox.Show($"Restore completed for site '{siteName}'.", "Restore Complete",
                     MessageBoxButton.OK, MessageBoxImage.Information);
-
-                LoadBackupZips(LstBackupsToRestore);
             }
             catch (Exception ex)
             {
@@ -703,24 +671,22 @@ namespace ZampGUI3
             finally
             {
                 DeleteTempFile(sqlFilePath);
-                BtnRestore.IsEnabled = true;
+                ItemsSites.IsEnabled = true;
             }
         }
 
         // ──────────────────────────────────────────────────────────────
-        // ACTION: DELETE SITE
+        // ACTION: DELETE SITE (row icon)
         // ──────────────────────────────────────────────────────────────
 
-        private async void BtnDelete_Click(object sender, RoutedEventArgs e)
+        private async void BtnRowDelete_Click(object sender, RoutedEventArgs e)
         {
-            string? siteName = LstSitesToDelete.SelectedItem?.ToString();
-            if (string.IsNullOrEmpty(siteName) || siteName.StartsWith("("))
-            {
-                MessageBox.Show("Please select a site to delete.", "No Selection",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+            string siteName = (string)((Button)sender).Tag;
+            await DeleteSiteAsync(siteName);
+        }
 
+        private async Task DeleteSiteAsync(string siteName)
+        {
             // Double-confirm: destructive action
             var confirm = MessageBox.Show(
                 $"Are you sure you want to permanently delete:\n\n" +
@@ -736,7 +702,7 @@ namespace ZampGUI3
             var (dbUser, dbPass, dbPort) = GetDbCredentials();
             string mysqlPath = PathManager.MariaDbClientExe;
 
-            BtnDelete.IsEnabled = false;
+            ItemsSites.IsEnabled = false;
             try
             {
                 // Drop the database
@@ -755,10 +721,9 @@ namespace ZampGUI3
                 });
 
                 SetReady($"✔ Site '{siteName}' deleted.");
+                RefreshSiteList();
                 MessageBox.Show($"Site '{siteName}' has been deleted.", "Delete Complete",
                     MessageBoxButton.OK, MessageBoxImage.Information);
-
-                LoadInstalledSites(LstSitesToDelete);
             }
             catch (Exception ex)
             {
@@ -768,7 +733,7 @@ namespace ZampGUI3
             }
             finally
             {
-                BtnDelete.IsEnabled = true;
+                ItemsSites.IsEnabled = true;
             }
         }
 

@@ -52,6 +52,16 @@ namespace ZampGUI3
             configManager = new ConfigManager();
             configManager.LoadConfig();
 
+#if DEBUG
+            // In Debug da Visual Studio l'eseguibile gira da ZampGUI3\bin\Debug\..., una cartella
+            // diversa da quella di deploy reale. Qui si finge che la cartella corrente del
+            // programma sia quella di deploy, cosi PathManager/ConfigManager risolvono Apache,
+            // PHP e MariaDB come se l'app girasse da li.
+            string debugZampGuiFolder = @"C:\Users\pablo\Desktop\varie\portable\rolling_zampv3\ZampGUI_3.0.7_mio\Apps\ZampGUI3";
+            string debugPathBase = Path.GetDirectoryName(Path.GetDirectoryName(debugZampGuiFolder));
+            configManager.SetValue("ImpostazioniGenerali", "pathBase", debugPathBase);
+#endif
+
             // Initialize PathManager
             PathManager.Initialize(configManager);
 
@@ -132,7 +142,7 @@ namespace ZampGUI3
         }
 
         // Menu Click Handler
-        private void MenuItemClick(object sender, RoutedEventArgs e)
+        private async void MenuItemClick(object sender, RoutedEventArgs e)
         {
             if (sender is MenuItem menuItem)
             {
@@ -206,52 +216,17 @@ namespace ZampGUI3
                         break;
                     case "Options":
                         AddLog("Opening options window...");
-                        OptionsWindow optionsWindow = new OptionsWindow(configManager);
+                        OptionsWindow optionsWindow = new OptionsWindow(configManager, isApacheRunning, isMariaDBRunning);
                         optionsWindow.Owner = this;
                         if (optionsWindow.ShowDialog() == true)
                         {
                             LoadConfigurationValues();
                             AddLog("Settings saved successfully");
+                            await ApplyOptionsChangesAsync(optionsWindow);
                         }
                         break;
-                    //case "WpNewWebsite":
-                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.NewWebsite.FileName,
-                    //                         PathManager.WordpressToolsConfig.NewWebsite.UseExe,
-                    //                         "wpnewinstance");
-                    //    break;
-                    //case "WpSaveWebsite":
-                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.SaveWebsite.FileName,
-                    //                         PathManager.WordpressToolsConfig.SaveWebsite.UseExe,
-                    //                         "wpsaveinstance");
-                    //    break;
-                    //case "WpRestoreWebsite":
-                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.RestoreWebsite.FileName,
-                    //                         PathManager.WordpressToolsConfig.RestoreWebsite.UseExe,
-                    //                         "wprestoreinstance");
-                    //    break;
-                    //case "WpDeleteWebsite":
-                    //    ExecuteWordpressTool(PathManager.WordpressToolsConfig.DeleteWebsite.FileName,
-                    //                         PathManager.WordpressToolsConfig.DeleteWebsite.UseExe,
-                    //                         "wpdeleteinstance");
-                    //    break;
-                    case "WpNewWebsite":
-                        // Open the WordPress Manager window on the "New Site" tab
-                        OpenWordPressManager("new");
-                        break;
-
-                    case "WpSaveWebsite":
-                        // Open the WordPress Manager window on the "Save / Backup" tab
-                        OpenWordPressManager("save");
-                        break;
-
-                    case "WpRestoreWebsite":
-                        // Open the WordPress Manager window on the "Restore" tab
-                        OpenWordPressManager("restore");
-                        break;
-
-                    case "WpDeleteWebsite":
-                        // Open the WordPress Manager window on the "Delete" tab
-                        OpenWordPressManager("delete");
+                    case "WpManager":
+                        OpenWordPressManager();
                         break;
                 }
             }
@@ -284,13 +259,21 @@ namespace ZampGUI3
             }
         }
 
-        /// <summary>
-        /// Opens the unified WordPress Manager window on a specific tab.
-        /// All four WP menu items share this single window.
-        /// </summary>
-        /// <param name="tab">One of: "new" | "save" | "restore" | "delete"</param>
-        private void OpenWordPressManager(string tab)
+        /// <summary>Opens the unified WordPress Manager window (create/save/restore/delete are all one screen there).</summary>
+        private void OpenWordPressManager()
         {
+            // Every action in the WordPress Manager needs a live web server and database
+            // (installing downloads into htdocs and creates a database, backup/restore/delete
+            // dump or drop that database, browse hits the site over HTTP) - opening it with
+            // either stopped would just lead to confusing failures partway through.
+            if (!isApacheRunning || !isMariaDBRunning)
+            {
+                MessageBox.Show(
+                    "Apache and MariaDB must both be running to manage WordPress sites.\nStart them first, then try again.",
+                    "Servers Not Running", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
             // PathManager.ApacheHtdocs is the static property that returns
             // the htdocs path of the currently active Apache instance.
             string htdocs = PathManager.ApacheHtdocs;
@@ -299,9 +282,6 @@ namespace ZampGUI3
             {
                 Owner = this
             };
-
-            // Jump directly to the requested tab
-            wpWindow.OpenOnTab(tab);
 
             wpWindow.ShowDialog();
         }
@@ -710,6 +690,100 @@ namespace ZampGUI3
         }
 
 
+        /// <summary>
+        /// Applies whatever was changed in the Options form immediately, without requiring the
+        /// user to relaunch ZampGUI3 - it's a long-running portable app, so config.ini changes
+        /// have to take effect as soon as the modal closes.
+        /// </summary>
+        private async Task ApplyOptionsChangesAsync(OptionsWindow optionsWindow)
+        {
+            // Ports, PHP/Apache version and PATH entries are cached as process environment
+            // variables at startup - refresh them so the new values reach the next process
+            // Apache/MariaDB/the console tool launch.
+            try
+            {
+                PathManager.SetEnvironmentVariablesForProcesses();
+            }
+            catch (Exception ex)
+            {
+                AddLog($"Warning: Failed to refresh environment variables: {ex.Message}");
+            }
+
+            // A currently running Apache/MariaDB keeps listening on its old port until its
+            // process is restarted - restart it here so the change is live right away.
+            if (optionsWindow.ApacheSettingsChanged && isApacheRunning)
+            {
+                AddLog("Apache settings changed - restarting Apache to apply changes...");
+                await RestartApacheAsync();
+            }
+
+            if (optionsWindow.MariaDbSettingsChanged && isMariaDBRunning)
+            {
+                AddLog("MariaDB settings changed - restarting MariaDB to apply changes...");
+                await RestartMariaDBAsync();
+            }
+        }
+
+        private async Task RestartApacheAsync()
+        {
+            if (isApacheOperationInProgress)
+            {
+                AddLog("Apache operation already in progress, cannot restart now");
+                return;
+            }
+
+            isApacheOperationInProgress = true;
+            BtnToggleApache.IsEnabled = false;
+
+            try
+            {
+                await StopApacheAsync();
+
+                int httpPort = GetConfiguredPort("httpPort", 80);
+                if (!CheckPortAvailableOrWarn(httpPort, "Apache", "web server"))
+                {
+                    return;
+                }
+
+                await StartApacheAsync();
+            }
+            finally
+            {
+                isApacheOperationInProgress = false;
+                BtnToggleApache.IsEnabled = true;
+            }
+        }
+
+        private async Task RestartMariaDBAsync()
+        {
+            if (isMariaDBOperationInProgress)
+            {
+                AddLog("MariaDB operation already in progress, cannot restart now");
+                return;
+            }
+
+            isMariaDBOperationInProgress = true;
+            BtnToggleMariaDB.IsEnabled = false;
+
+            try
+            {
+                await StopMariaDBAsync();
+
+                int mariadbPort = GetConfiguredPort("mariadbPort", 3306);
+                if (!CheckPortAvailableOrWarn(mariadbPort, "MariaDB", "database"))
+                {
+                    return;
+                }
+
+                await StartMariaDBAsync();
+            }
+            finally
+            {
+                isMariaDBOperationInProgress = false;
+                BtnToggleMariaDB.IsEnabled = true;
+            }
+        }
+
         // Toggle Button Click Handlers
         private async void BtnToggleApache_Click(object sender, RoutedEventArgs e)
         {
@@ -1065,26 +1139,6 @@ namespace ZampGUI3
                 MessageBox.Show($"Failed to open {linkName}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
-
-        private void ExecuteWordpressTool(string fileName, bool isExe, string toolName)
-        {
-            try
-            {
-                PathManager.ExecuteWordpressTool(fileName, isExe, toolName);
-                AddLog($"Executing Wordpress tool: {toolName} ({fileName})");
-            }
-            catch (FileNotFoundException ex)
-            {
-                AddLog($"Error: {ex.Message}");
-                MessageBox.Show(ex.Message, "File Not Found", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            catch (Exception ex)
-            {
-                AddLog($"Error executing {toolName}: {ex.Message}");
-                MessageBox.Show($"Failed to execute {toolName}: {ex.Message}", "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
 
         private void LoadVirtualHosts()
         {

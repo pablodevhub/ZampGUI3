@@ -1,12 +1,10 @@
-﻿using Microsoft.Win32;
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Windows;
 
 namespace ZampGUI3
 {
@@ -210,6 +208,12 @@ namespace ZampGUI3
             }
         }
 
+        // The PATH inherited from the OS, captured once. SetEnvironmentVariablesForProcesses()
+        // is called again whenever Options changes the Apache/PHP version or a port, so it must
+        // rebuild PATH from this pristine value each time instead of prepending onto its own
+        // previous result - otherwise the bin directories would pile up on every save.
+        private static string _basePath;
+
         public static void SetEnvironmentVariablesForProcesses()
         {
             // Set custom environment variables
@@ -223,8 +227,8 @@ namespace ZampGUI3
             // Add Apache bin directory to the beginning of PATH
             string apacheBinDir = Path.GetDirectoryName(ApacheExe);
             string mariadbBinDir = Path.GetDirectoryName(MariaDbExe);
-            string currentPath = Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
-            string newPath = $"{apacheBinDir};{mariadbBinDir};{currentPath}";
+            _basePath ??= Environment.GetEnvironmentVariable("PATH", EnvironmentVariableTarget.Process);
+            string newPath = $"{apacheBinDir};{mariadbBinDir};{_basePath}";
             Environment.SetEnvironmentVariable("PATH", newPath, EnvironmentVariableTarget.Process);
         }
 
@@ -468,121 +472,5 @@ namespace ZampGUI3
             }
         }
 
-        public static class WordpressToolsConfig
-        {
-            // Configuration for Wordpress tools
-            // Set UseExe to true for .exe files, false for .bat files
-
-            public static readonly (string FileName, bool UseExe) NewWebsite = ("ZampGUI3_Console.exe", true);
-            public static readonly (string FileName, bool UseExe) SaveWebsite = ("ZampGUI3_Console.exe", true);
-            public static readonly (string FileName, bool UseExe) RestoreWebsite = ("ZampGUI3_Console.exe", true);
-            public static readonly (string FileName, bool UseExe) DeleteWebsite = ("ZampGUI3_Console.exe", true);
-        }
-
-        public static void ExecuteWordpressTool(string fileName, bool isExe, string toolName)
-        {
-            try
-            {
-                // Build full path to the tool
-                string toolsPath = Path.Combine(AppsFolder, "ZampGUI3_Console");
-                string fullPath = Path.Combine(toolsPath, fileName);
-                string percorsoFileZip = null;
-
-                if (Debugger.IsAttached)
-                {
-                    fullPath = @"E:\SVL\NET\ZampGUI3\ZampGUI3_Console\bin\Debug\net10.0\ZampGUI3_Console.exe";
-                    toolsPath = Path.GetDirectoryName(fullPath);
-                }
-                else
-                {
-                    if (!File.Exists(fullPath))
-                    {
-                        throw new FileNotFoundException($"ZampGUI3_Console tool not found: {fullPath}");
-                    }
-                }
-                
-
-                if(!ProcessHelper.IsProcessRunning("httpd"))
-                {
-                    throw new Exception("Apache server is not running. Please start Apache before using Wordpress tools.");
-                }
-
-                if (!ProcessHelper.IsProcessRunning("mariadbd"))
-                {
-                    throw new Exception("MariaDB server is not running. Please start MariaDB before using Wordpress tools.");
-                }
-
-                if(toolName == "wprestoreinstance")
-                {
-                    // Crea la finestra di selezione file
-                    OpenFileDialog openFileDialog = new OpenFileDialog
-                    {
-                        Title = "Select file ZIP",
-                        Filter = "File ZIP (*.zip)|*.zip",
-                        Multiselect = false // Permette la selezione di un solo file
-                    };
-
-                    // Mostra la finestra modale
-                    bool? result = openFileDialog.ShowDialog();
-
-                    // Se l’utente ha confermato la scelta
-                    if (result == true)
-                    {
-                        percorsoFileZip = openFileDialog.FileName;
-                        
-                    }
-                    else
-                    {
-                        //MessageBox.Show($"Hai selezionato:\n{percorsoFile}", "File selezionato", MessageBoxButton.OK, MessageBoxImage.Information);
-                        MessageBox.Show($"No file selected", "Select file ZIP", MessageBoxButton.OK, MessageBoxImage.Information);
-                        return;
-                    }
-                }
-
-
-                ProcessStartInfo startInfo;
-
-                if (isExe)
-                {
-                    // Execute .exe directly
-                    startInfo = new ProcessStartInfo
-                    {
-                        FileName = fullPath,
-                        Arguments = toolName + (toolName == "wprestoreinstance" ? " \"" + percorsoFileZip + "\"": ""),
-                        UseShellExecute = false,
-                        CreateNoWindow = false,
-                        WorkingDirectory = toolsPath
-                    };
-                }
-                else
-                {
-                    // Execute .bat file through cmd
-                    startInfo = new ProcessStartInfo
-                    {
-                        FileName = "cmd.exe",
-                        Arguments = $"/k \"{fullPath}\"",
-                        UseShellExecute = false,
-                        CreateNoWindow = false,
-                        WorkingDirectory = toolsPath
-                    };
-                }
-
-                // Set environment variables for the tool
-                startInfo.EnvironmentVariables["ZAMPGUIPATH"] = GetPathBase();
-                startInfo.EnvironmentVariables["ZAMPGUIFOLDERNAME"] = "ZampGUI3";
-                startInfo.EnvironmentVariables["CURRENT_VERS"] = GetCurrentVers();
-                startInfo.EnvironmentVariables["MARIADBBIN"] = Path.GetDirectoryName(MariaDbExe);
-
-                string httpPort = _configManager?.GetValue("Porte", "httpPort", "80") ?? "80";
-                startInfo.EnvironmentVariables["HTTPPORT"] = httpPort;
-
-                // Start the process
-                Process.Start(startInfo);
-            }
-            catch (Exception ex)
-            {
-                throw new Exception($"Failed to execute Wordpress tool: {ex.Message}", ex);
-            }
-        }
     }
 }

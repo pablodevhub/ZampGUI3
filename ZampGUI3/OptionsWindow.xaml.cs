@@ -10,8 +10,17 @@ namespace ZampGUI3
     public partial class OptionsWindow : Window
     {
         private ConfigManager configManager;
+        private string initialHttpPort;
+        private string initialMariadbPort;
+        private string initialCurrentVers;
 
-        public OptionsWindow(ConfigManager config)
+        /// <summary>True when a setting that requires restarting the Apache process to take effect was changed.</summary>
+        public bool ApacheSettingsChanged { get; private set; }
+
+        /// <summary>True when a setting that requires restarting the MariaDB process to take effect was changed.</summary>
+        public bool MariaDbSettingsChanged { get; private set; }
+
+        public OptionsWindow(ConfigManager config, bool isApacheRunning, bool isMariaDBRunning)
         {
             InitializeComponent();
 
@@ -24,6 +33,31 @@ namespace ZampGUI3
 
             configManager = config;
             LoadSettings();
+
+            // Apache reads its port and MariaDB reads its port/binaries only at process start,
+            // so changing them (or the PHP/Apache version) while either is already running
+            // would leave the running instance out of sync with config.ini until restarted -
+            // lock the fields instead of letting the user create that mismatch.
+            SetVersionAndPortFieldsLocked(isApacheRunning || isMariaDBRunning);
+        }
+
+        private void SetVersionAndPortFieldsLocked(bool locked)
+        {
+            TxtHttpPort.IsReadOnly = locked;
+            TxtMariadbPort.IsReadOnly = locked;
+            CmbApachePhpVersion.IsEnabled = !locked;
+
+            var background = locked ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x1E, 0x1E, 0x1E))
+                                     : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x2D, 0x2D, 0x30));
+            var foreground = locked ? new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0x80, 0x80, 0x80))
+                                     : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xE0, 0xE0, 0xE0));
+
+            TxtHttpPort.Background = background;
+            TxtHttpPort.Foreground = foreground;
+            TxtMariadbPort.Background = background;
+            TxtMariadbPort.Foreground = foreground;
+
+            BorderRunningWarning.Visibility = locked ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void LoadSettings()
@@ -48,6 +82,12 @@ namespace ZampGUI3
             // Set current version
             string currentVers = configManager.GetValue("FolderName", "currentvers", "");
             CmbApachePhpVersion.SelectedItem = currentVers;
+
+            // Remember the values in effect when the form was opened, to know on save whether
+            // Apache/MariaDB need restarting to pick up the change.
+            initialHttpPort = TxtHttpPort.Text;
+            initialMariadbPort = TxtMariadbPort.Text;
+            initialCurrentVers = currentVers;
 
             // Load Check Update
             string checkUpdate = configManager.GetValue("ImpostazioniGenerali", "checkLastVersionApp", "true");
@@ -110,16 +150,23 @@ namespace ZampGUI3
                 return;
             }
 
+            string newHttpPort = TxtHttpPort.Text.Trim();
+            string newMariadbPort = TxtMariadbPort.Text.Trim();
+            string newCurrentVers = CmbApachePhpVersion.SelectedItem.ToString();
+
+            // A PHP/Apache version change also changes which Apache instance runs, so it needs
+            // the same restart as an HTTP port change.
+            ApacheSettingsChanged = newHttpPort != initialHttpPort || newCurrentVers != initialCurrentVers;
+            MariaDbSettingsChanged = newMariadbPort != initialMariadbPort;
+
             // Save settings
-            configManager.SetValue("Porte", "httpPort", TxtHttpPort.Text.Trim());
-            configManager.SetValue("Porte", "mariadbPort", TxtMariadbPort.Text.Trim());
+            configManager.SetValue("Porte", "httpPort", newHttpPort);
+            configManager.SetValue("Porte", "mariadbPort", newMariadbPort);
             configManager.SetValue("ImpostazioniGenerali", "editor", TxtEditorPath.Text);
-            configManager.SetValue("FolderName", "currentvers", CmbApachePhpVersion.SelectedItem.ToString());
+            configManager.SetValue("FolderName", "currentvers", newCurrentVers);
             configManager.SetValue("ImpostazioniGenerali", "checkLastVersionApp", ChkCheckUpdate.IsChecked == true ? "true" : "false");
             //configManager.SetValue("MariaDB", "username", TxtMariadbUser.Text);
             //configManager.SetValue("MariaDB", "password", TxtMariadbPassword.Text);
-
-            MessageBox.Show("Some settings will be available at the next application startup.", "Settings Saved", MessageBoxButton.OK, MessageBoxImage.Information);
 
             DialogResult = true;
             Close();

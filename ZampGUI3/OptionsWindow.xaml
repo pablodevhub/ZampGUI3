@@ -160,12 +160,18 @@
 
     <Grid Margin="20">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
+        <!-- Shown when Apache and/or MariaDB are running, explaining why some fields are locked -->
+        <Border x:Name="BorderRunningWarning" Grid.Row="0" Background="#3A2E12" BorderBrush="#B8860B" BorderThickness="1" Padding="10" Margin="0,0,0,15" Visibility="Collapsed">
+            <TextBlock Text="Apache and/or MariaDB are currently running: ports and PHP/Apache version are read-only until you stop them." Foreground="#FFD580" TextWrapping="Wrap" FontSize="12"/>
+        </Border>
+
         <!-- Options Content -->
-        <Border Grid.Row="0" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" Padding="20">
+        <Border Grid.Row="1" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" Padding="20">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel>
                     <!-- HTTP Port -->
@@ -270,7 +276,7 @@
         </Border>
 
         <!-- Buttons -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,15,0,0">
             <Button Content="Save" Click="BtnSave_Click" Margin="0,0,10,0"/>
             <Button Content="Cancel" Click="BtnCancel_Click"/>
         </StackPanel>
